@@ -1,0 +1,7 @@
+{
+  "name": "oslo-social",
+  "version": "1.0.0",
+  "description": "Peça, revise, aprove e publique posts pelo OSLO. Social instalado neste computador.",
+  "author": { "name": "OSLO." },
+  "license": "MIT"
+}

@@ -1,0 +1,5 @@
+{
+  "name": "oslo-social",
+  "owner": { "name": "OSLO." },
+  "plugins": [{ "name": "oslo-social", "source": "./plugin", "description": "Peça, revise, aprove e publique posts pelo OSLO. Social instalado neste computador." }]
+}

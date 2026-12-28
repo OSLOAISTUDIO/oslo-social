@@ -1,0 +1,25 @@
+name: oslo-social
+
+services:
+  app:
+    build: .
+    # 127.0.0.1: só este computador abre. Não troque: o programa não tem login.
+    ports: ["127.0.0.1:5195:5195"]
+    volumes: ["arquivos:/data", "conexao:/var/run/postgresql"]
+    depends_on: [banco]
+    init: true
+    shm_size: 1gb
+    restart: unless-stopped
+
+  banco:
+    image: postgres:17
+    # Sem porta de rede: o app fala com o banco por um arquivo compartilhado entre os dois.
+    command: postgres -c listen_addresses=
+    environment: {POSTGRES_HOST_AUTH_METHOD: trust}
+    volumes: ["banco:/var/lib/postgresql/data", "conexao:/var/run/postgresql"]
+    restart: unless-stopped
+
+volumes:
+  arquivos:
+  banco:
+  conexao:

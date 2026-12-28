@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "oslo-social": { "type": "http", "url": "http://localhost:5195/mcp" }
+  }
+}

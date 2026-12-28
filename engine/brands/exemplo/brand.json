@@ -1,0 +1,77 @@
+{
+ "identity": {
+  "name": "Atlas",
+  "category": "empresa fictícia de exemplo",
+  "city": "São Paulo, Brasil",
+  "site": "atlas.exemplo.com",
+  "instagram": "@atlas.exemplo",
+  "kicker": "Insights",
+  "footer_tagline": "Empresa de exemplo",
+  "cta_button": "Fale com a Atlas no link da bio →",
+  "editorial_standard": "dados verificáveis e linguagem simples"
+ },
+ "voice": {
+  "language_label": "tom de voz da Atlas",
+  "audience": "o público da marca (exemplo). Ele rola o feed rápido: o post precisa parar o dedo no\nprimeiro slide e entregar valor claro em poucos segundos.",
+  "tone": "claro, direto e útil.\n- Fale com o leitor (\"você\"), em linguagem simples.\n- Mostre o benefício antes do detalhe.",
+  "cover_example": "Título de exemplo: o benefício principal em uma frase.",
+  "style_rules": "Sem travessão (—), sem exclamação, sem emojis nas peças, sem adjetivos inflados.",
+  "rules": [
+   "Nome da marca sempre \"Atlas\".",
+   "Nunca cite cliente, contrato, valor ou métrica interna que não seja pública."
+  ]
+ },
+ "pillars": [
+  {
+   "name": "Pilar 1",
+   "desc": "Descrição curta do primeiro pilar."
+  },
+  {
+   "name": "Pilar 2",
+   "desc": "Descrição curta do segundo pilar."
+  },
+  {
+   "name": "Pilar 3",
+   "desc": "Descrição curta do terceiro pilar."
+  }
+ ],
+ "research": {
+  "subject": "tema de exemplo",
+  "short": "tema de exemplo",
+  "hn_queries": [],
+  "news_br": [],
+  "news_us": []
+ },
+ "content": {},
+ "visual": {
+  "paper": "#FAFAF7",
+  "ink": "#14161A",
+  "accent": "#2F5D50",
+  "surface": "#EEEEE8",
+  "overlay": "14,22,20",
+  "font_family": "Inter",
+  "font_regular": "",
+  "font_medium": "",
+  "logo_light": "logo/logo-light.svg",
+  "logo_dark": "logo/logo-dark.svg",
+  "photo_mood": "fotografia editorial, luz suave, sem pessoas"
+ },
+ "illustration": {
+  "reference": "style/illustration-reference.png",
+  "style": "Premium editorial isometric illustration.\n- Isometric exploded view: thin flat planes/cards stacked or arranged in depth, each with a subtle\n  light grey-green side edge to show thickness, and a very soft, diffuse shadow beneath.\n- Line work: precise 1.5-2px strokes in deep green (#2F5D50) on off-white surfaces (#F7F7F4).\n- Accent: solid deep green (#2F5D50) blocks/tiles, some with simple white line icons inside\n  (search, mail, document, people, chart, calendar, gear: minimal, consistent stroke).\n- Data details: small bar charts in graded green tones, thin text lines suggesting documents,\n  one big metric if it helps the story.\n- Numbered side labels with thin leader lines to each layer/element, small wide-tracked uppercase\n  sans-serif in muted grey-green (#5F7570), formatted like \"01 · DADOS\".\n- Background: solid flat white edge to edge, no texture, no vignette, generous empty margin\n  (at least 7% on every side). Composition centred, balanced, nothing cropped.\nStrictly NO: people, faces, robots, brains, circuit boards, glowing effects, neon, gradients in the\nbackground, photo-realism, cartoon style, emojis, logos, watermarks, titles or captions, and no text\nother than the exact labels listed."
+ },
+ "language": {
+  "checks": [],
+  "banned": [],
+  "brand_regex": "",
+  "brand_regex_msg": ""
+ },
+ "knowledge": {
+  "root": "knowledge",
+  "core": [
+   "marca.md"
+  ],
+  "skip_dirs": [],
+  "files_description": "documentos da marca de exemplo"
+ }
+}
