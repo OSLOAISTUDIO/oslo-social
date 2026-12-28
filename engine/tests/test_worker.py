@@ -100,6 +100,73 @@ p = A.q("select * from public.posts order by id desc limit 1")[0]
 assert p["version"] == 2 and p["status"] == "review", (p["status"], last(ca))
 print("criação ok: pedido, tema, post em revisão, troca de layout com arquivos restaurados")
 
+# pedido por referência: texto, e outro post da empresa
+act("request", text="Quero falar disso", reference="Texto de referência. " * 3000, ref_post=p["id"])
+drain()
+assert last(ca)["status"] == "done", last(ca)
+brief = A.q("select brief, id from public.topics where status = 'proposed' order by id desc limit 1")[0]
+assert brief["brief"].startswith("Quero falar disso\n\nReferência enviada:\n") and "Outro post desta empresa" in brief["brief"]
+pg.denied("select public.act(%s,'request','{}')", ca, match="mande uma referência")
+print("referência ok: texto longo e outro post")
+
+
+def halted(kind, **a):
+    """Pede, espera o motor chegar na revisão e para."""
+    (TMP / "flags/devagar").touch()
+    act(kind, **a)
+    th = threading.Thread(target=lambda: w.work_once(w.connect(), store))
+    th.start()
+    while not (TMP / "flags/escrevendo").exists():
+        time.sleep(.1)
+    act("stop", job_id=last(ca)["id"])
+    t0 = time.time()
+    th.join()
+    assert time.time() - t0 < 12, "parar não espera a etapa terminar"
+    (TMP / "flags/devagar").unlink(), (TMP / "flags/escrevendo").unlink()
+    j = last(ca)
+    assert j["status"] == "canceled" and j["expires_at"], j
+    return j
+
+
+wrote = lambda what="": (TMP / "flags/escritas").read_text().count(what or "\n")  # noqa: E731
+j = halted("approve_topic", topic_id=brief["id"], model="Escuro")
+assert j["draft"]["stage"] == "texto" and A.q("select usd from public.costs where kind = 'other' order by id desc limit 1")[0]["usd"] == 0.5
+n = wrote("novo")
+act("keep_draft", job_id=j["id"])
+act("resume", job_id=j["id"])
+drain()
+assert last(ca)["status"] == "done" and wrote("novo") == n, "retomar não escreve de novo"
+j = halted("revise", post_id=last(ca)["result"]["post_id"], text="mais curto")
+assert A.q("select status from public.posts order by id desc limit 1")[0]["status"] == "review"
+act("discard_draft", job_id=j["id"])
+assert not A.q("select 1 from public.jobs where id = %s", j["id"])
+act("request", text="tema para jogar fora")
+act("stop", job_id=last(ca)["id"])  # ainda na fila: para na hora
+db.execute("update public.jobs set expires_at = now() where status = 'canceled'")
+w.purge(db)
+assert not A.q("select 1 from public.jobs where status = 'canceled'")
+print("parar ok: gasto registrado, rascunho retomado sem reescrever, excluído e vencido")
+
+# escrita pela assinatura do Claude: guia, recusa com motivo e post pronto, sem IA de texto
+A.q("select public.save_company(%s,%s)", ca, json.dumps({"ai": {"text": "claude_app"}}))
+pg.denied("select public.act(%s,'request','{\"text\":\"x\"}')", ca, match="assinatura do Claude")
+n = wrote()
+act("writing_guide")
+drain()
+assert "JSON Schema" in last(ca)["result"]["guide"], last(ca)
+good = {k: v for k, v in json.loads((Path(__file__).parent / "sample_post.json").read_text()).items() if k not in ("pillar", "_nota")}
+act("submit", topic={"title": "Do Claude", "pillar": "Uso"}, content={"slides": []})
+drain()
+assert last(ca)["status"] == "failed" and "Corrija e envie de novo" in last(ca)["error"] and not A.q("select 1 from public.topics where title = 'Do Claude'"), last(ca)
+act("submit", topic={"title": "Do Claude", "pillar": "Uso"}, content=good)
+drain()
+assert last(ca)["status"] == "done", last(ca)
+act("submit", post_id=last(ca)["result"]["post_id"], content=good)
+drain()
+assert last(ca)["status"] == "done" and wrote() == n and A.q("select version from public.posts order by id desc limit 1")[0]["version"] == 2, last(ca)
+A.q("select public.save_company(%s,%s)", ca, json.dumps({"ai": {"text": "openai"}}))
+print("assinatura do Claude ok")
+
 # falta de saldo: mensagem clara, sem vazar resposta do fornecedor, e o post continua em revisão
 (TMP / "flags/sem-saldo").touch()
 act("revise", post_id=p["id"], text="mais curto")

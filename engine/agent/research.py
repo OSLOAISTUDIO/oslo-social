@@ -12,9 +12,9 @@ from html import unescape
 import feedparser
 import httpx
 
-from . import apify, db, llm, metrics, prompts, references, safe_http
+from . import apify, bridge, db, llm, metrics, prompts, references, safe_http
 from .config import brand, cfg
-from .models import ResearchResult, TopicProposal
+from .models import Notes, ResearchResult, TopicProposal
 
 log = logging.getLogger(__name__)
 
@@ -109,9 +109,14 @@ YT_LANGS = ["pt", "pt-BR", "en", "es"]
 
 def _yt_transcript(video_id: str) -> str | None:
     """Transcrição direta (legendas do vídeo). O YouTube às vezes bloqueia servidores em nuvem."""
+    import requests
     from youtube_transcript_api import YouTubeTranscriptApi
 
-    api = YouTubeTranscriptApi()
+    class Session(requests.Session):  # a biblioteca não põe limite de tempo: sem ele, um bloqueio trava a tarefa
+        def request(self, *a, **k):
+            return super().request(*a, **{"timeout": 20, **k})
+
+    api = YouTubeTranscriptApi(http_client=Session())
     try:
         t = api.fetch(video_id, languages=YT_LANGS)
     except Exception:
@@ -130,7 +135,7 @@ async def _yt_transcript_apify(url: str) -> str | None:
     try:
         async with httpx.AsyncClient(timeout=120, headers={"Authorization": f"Bearer {cfg.apify_token}"}) as ap:
             items = await apify.run_actor(ap, "pintostudio/youtube-transcript-scraper",
-                                          {"videoUrl": url, "targetLanguage": "pt"}, max_wait=180)
+                                          {"videoUrl": url, "targetLanguage": "pt"}, max_wait=90)
     except Exception as e:
         log.warning("transcrição pelo Apify falhou: %s", e)
         return None
@@ -162,6 +167,31 @@ async def _youtube(client: httpx.AsyncClient, url: str, video_id: str, limit: in
     return f"{head}\nTranscrição:\n{text[:limit]}", True
 
 
+async def _instagram_post(url: str) -> str | None:
+    """Legenda de um post do Instagram. A página pede login, então a leitura é pelo Apify."""
+    if not cfg.apify_token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=120, headers={"Authorization": f"Bearer {cfg.apify_token}"}) as ap:
+            items = await apify.run_actor(ap, "apify/instagram-scraper",
+                                          {"directUrls": [url], "resultsType": "posts", "resultsLimit": 1}, max_wait=90)
+    except Exception as e:
+        log.warning("post do Instagram pelo Apify falhou: %s", e)
+        return None
+    it = next((i for i in items if i.get("caption")), None)
+    if not it:
+        return None
+    alts = [x["alt"] for x in [it, *(it.get("childPosts") or [])] if x.get("alt")]
+    return f"[{url}] Post do Instagram · canal {it.get('ownerUsername') or '?'}\n{it['caption']}\n" + "\n".join(alts)
+
+
+def _meta_text(raw: str) -> str:
+    """Título e descrição que a página publica para prévias de link: sobra quando o corpo pede login."""
+    found = [m for tag in re.findall(r"(?is)<meta\b[^>]+>", raw) if re.search(r"og:(title|description)", tag)
+             for m in re.findall(r"""content=(?:"([^"]*)"|'([^']*)')""", tag)]
+    return " ".join(unescape(a or b) for a, b in found).strip()
+
+
 def _html_to_text(raw: str) -> str:
     t = re.sub(r"(?is)<(script|style|noscript|svg)\b.*?</\1>", " ", raw)
     t = re.sub(r"(?s)<!--.*?-->", " ", t)
@@ -170,13 +200,18 @@ def _html_to_text(raw: str) -> str:
 
 
 async def read_links(text: str, max_chars: int = 12000) -> tuple[str, int]:
-    """Lê até 3 links do texto (páginas e vídeos do YouTube) e devolve (conteúdo, links não lidos).
+    parts, unread = await read_parts(text, max_chars)
+    return "\n\n".join(parts), unread
+
+
+async def read_parts(text: str, max_chars: int) -> tuple[list[str], int]:
+    """Lê até 3 links do texto (páginas, vídeos do YouTube e posts) e devolve (um conteúdo por link, links não lidos).
 
     Página bloqueada (status >= 400, tela anti-robô ou texto curto demais) ou vídeo sem transcrição
     não entra como conteúdo: vira uma nota pedindo para o modelo abrir o link pela busca na web."""
     urls = _urls(text)
     if not urls:
-        return "", 0
+        return [], 0
     per = max_chars // len(urls)
     fallback = "abra este link pela busca na web e use o conteúdo real da página (não use telas de bloqueio)."
     parts, unread = [], 0
@@ -186,6 +221,9 @@ async def read_links(text: str, max_chars: int = 12000) -> tuple[str, int]:
                 part, ok = await _youtube(c, url, m.group(1), per)
                 parts.append(part)
                 unread += not ok
+                continue
+            if re.search(r"instagram\.com/(?:[\w.]+/)?(?:p|reel|reels)/", url) and (part := await _instagram_post(url)):
+                parts.append(part[:per])
                 continue
             try:
                 r = await safe_http.get(c, url)
@@ -207,12 +245,14 @@ async def read_links(text: str, max_chars: int = 12000) -> tuple[str, int]:
                 unread += 1
                 continue
             blocked = len(body) < 400 or (len(body) < 2000 and any(h in body.lower() for h in BLOCK_HINTS))
+            if blocked and "html" in ctype and len(meta := _meta_text(r.text)) >= 150:
+                body, blocked = meta, False
             if blocked:
                 parts.append(f"[{url}] a página não pôde ser lida (provável bloqueio anti-robô): {fallback}")
                 unread += 1
                 continue
             parts.append(f"[{url}]\n{body[:per]}")
-    return "\n\n".join(parts), unread
+    return parts, unread
 
 
 PILLARS = [p["name"] for p in brand.get("pillars", [])]
@@ -241,8 +281,39 @@ DIRECTION_MARK = "\n\nDirecionamento do humano (obrigatório): "
 BRIEF_MARK = "(pedido) "
 
 
+# Pedido com material de apoio separado do texto (vídeo, texto ou outro post)
+REF_MARK = "\n\nReferência enviada:\n"
+READ_MAX = 240_000  # shortcut: ~5 h de vídeo, o resto é ignorado; subir se alguém mandar algo maior
+CHUNK, SHORT = 30_000, 6_000
+
+
+def split_request(request: str) -> tuple[str, str]:
+    """(pedido com o direcionamento, material de referência)."""
+    base, mark, direction = request.partition(DIRECTION_MARK)
+    ask, _, ref = base.partition(REF_MARK)
+    return ask + mark + direction, ref
+
+
+async def condense(text: str) -> str:
+    """Material longo vira resumo por partes, em paralelo: nenhuma etapa seguinte recebe um texto que estoure o tempo."""
+    if len(text) <= SHORT:
+        return text
+    parts = [text[i:i + CHUNK] for i in range(0, len(text), CHUNK)]
+    bridge.progress(f"Resumindo a referência ({len(parts)} {'partes' if len(parts) > 1 else 'parte'})")
+
+    async def one(part: str) -> str:
+        try:
+            return (await llm.structured("Você resume material de estudo com fidelidade.",
+                                         prompts.CONDENSE.format(text=part), Notes, fast=True)).notes[:2000]
+        except Exception as ex:  # uma parte com falha entra crua e curta; o resto segue
+            log.warning("resumo de uma parte falhou: %s", ex)
+            return part[:1200]
+    head = text.split("\n", 1)[0][:300] if text.startswith("[") else ""  # título e canal do vídeo
+    return "\n\n".join([head, *await asyncio.gather(*map(one, parts))]).strip()
+
+
 def is_reference(request: str | None) -> bool:
-    return bool(request) and (bool(_urls(request)) or (
+    return bool(request) and (bool(_urls(request)) or REF_MARK in request or (
         not request.startswith(BRIEF_MARK) and len(request.split(DIRECTION_MARK)[0]) >= REF_TEXT_MIN))
 
 
@@ -256,8 +327,14 @@ async def research(n: int = MIN_CANDIDATES, direction: str | None = None,
                só é liberada para abrir links que não puderam ser lidos direto).
     """
     if is_reference(request):
-        links, unread = await read_links(request)
-        references = links + ("\n\nTEXTO ENVIADO PELO HUMANO:\n" + request if len(request.split(DIRECTION_MARK)[0]) >= REF_TEXT_MIN else "")
+        ask, sent = split_request(request)
+        links, unread = await read_parts(request, READ_MAX)
+        pasted = sent if len(URL_RX.sub("", sent).strip()) >= 40 else ""
+        if not pasted and len(ask.split(DIRECTION_MARK)[0]) >= REF_TEXT_MIN:
+            pasted = ask
+        references = "\n\n".join(await asyncio.gather(*map(condense, [*links, *([pasted] if pasted else [])])))
+        base, mark, direction_text = ask.partition(DIRECTION_MARK)
+        request = (base[:1500] or "Crie um post sobre o assunto da referência.") + mark + direction_text
         web_note = ("Alguns links não puderam ser lidos direto: use a busca na web SOMENTE para abrir esses "
                     "links, nunca para buscar outras fontes." if unread else "Não use busca na web.")
         prompt = prompts.RESEARCH_REFS.format(web_note=web_note, request=request,

@@ -23,8 +23,13 @@ export const Claude = () => (
       <ul className="lines">
         <li><Text>Ver posts, temas, marca e referências.</Text></li>
         <li><Text>Criar, ajustar, aprovar e publicar quando você pedir.</Text></li>
+        <li><Text>Parar uma criação no meio e guardar ou excluir o rascunho.</Text></li>
         <li><Text>Não vê suas chaves nem muda marca e redes.</Text></li>
       </ul>
+    </Block>
+    <Block title="Escrever com a sua assinatura" hint="Para não gastar chave de IA.">
+      <Text as="p" display="block">Em Conexões, escolha "Minha assinatura do Claude". O Claude pesquisa e escreve usando os limites do seu plano; a ferramenta monta as peças com a sua marca e publica.</Text>
+      <Text as="p" display="block" color="secondary">Peça assim: "crie um post sobre custos de nuvem". Você também pode mandar um vídeo, um texto ou outro post como referência.</Text>
     </Block>
     <Block title="Onde funciona" hint="O Claude no navegador e no celular não alcança este computador."><Text>No Claude Code, pelo terminal ou pelo aplicativo do Claude, neste mesmo computador.</Text></Block>
   </Page>

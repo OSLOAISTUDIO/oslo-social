@@ -16,11 +16,26 @@ Ele roda no seu computador. É gratuito, com código aberto e licença MIT.
 
 | Conta | Para que serve | Custo |
 |---|---|---|
-| [OpenAI](https://platform.openai.com) | Pesquisa, textos e ilustrações | Paga por uso, direto a ela |
+| Uma IA para os textos, à sua escolha | Pesquisa os temas e escreve | Depende da IA |
 | [Buffer](https://buffer.com) | Publica e agenda nas redes | Tem plano grátis |
 | [Supabase](https://supabase.com) | Mostra as imagens ao Buffer durante a publicação | Tem plano grátis |
 
-**Quatro opcionais**, que você pode ligar depois: Anthropic (revisa cada post e faz o slide animado), Pexels (fotos grátis), Apify (assuntos em alta) e Runway (fotos e capa em vídeo).
+**Opcionais**, que você pode ligar depois: OpenAI (ilustrações), Anthropic (revisa cada post e faz o slide animado), Pexels (fotos grátis), Apify (assuntos em alta), Runway e Higgsfield (fotos e capa em vídeo).
+
+### Qual IA escolher
+
+Você troca quando quiser, em *Conexões*.
+
+| IA | Bom saber |
+|---|---|
+| **DeepSeek** (recomendada) | Bom custo-benefício. Pesquisa na web pela mesma chave |
+| **OpenAI** | A mesma chave também faz as ilustrações |
+| **Anthropic** | O Claude pela API. A mesma chave liga o revisor |
+| **Gemini** | Pesquisa na web pelo Google |
+| **Outra IA** | Qualquer serviço compatível com o formato da OpenAI, inclusive um modelo no seu computador. Pesquisa só notícias, a menos que você conecte também a DeepSeek |
+| **Sua assinatura do Claude** | Sem chave de IA: o Claude Code escreve usando os limites do seu plano. [Veja como](#escrever-com-a-assinatura-do-claude) |
+
+As ilustrações são sempre da OpenAI. Sem a chave dela, os posts saem sem esse slide.
 
 ## Instalação
 
@@ -66,12 +81,26 @@ Entre em **[http://localhost:5195](http://localhost:5195)**. Digite o nome da em
 
 Uma chave é um código que deixa o OSLO. Social usar a sua conta. Cole cada uma só na tela **Chaves** do programa. Não mande por e-mail nem por mensagem.
 
+### DeepSeek
+
+1. Crie a conta em [platform.deepseek.com](https://platform.deepseek.com) e coloque crédito em **Top up**.
+2. Abra [API keys](https://platform.deepseek.com/api_keys), crie uma chave e copie.
+
 ### OpenAI
 
 1. Entre em [platform.openai.com](https://platform.openai.com) e coloque crédito em **Billing**. A assinatura do ChatGPT não vale aqui: são contas separadas.
 2. Abra [API keys](https://platform.openai.com/api-keys), clique em **Create new secret key** e copie.
 
 Defina também um limite de gasto mensal na página de cobrança da OpenAI.
+
+### Higgsfield
+
+1. Entre em [console.higgsfield.ai](https://console.higgsfield.ai) e crie uma chave de API.
+2. Ela tem duas partes. Cole as duas juntas, no formato `id:segredo`.
+
+### Outra IA
+
+O serviço informa três coisas: o endereço da API, o nome do modelo e a chave. Para um modelo no seu computador, como os do Ollama, o endereço é `http://host.docker.internal:11434/v1` e a chave fica vazia.
 
 ### Buffer
 
@@ -89,10 +118,14 @@ O Buffer busca as imagens pela internet e não enxerga o seu computador. Por iss
 
 ## Como usar
 
-1. **Peça.** Em *Criar*, escreva um tema, cole um link ou deixe a pesquisa propor assuntos.
-2. **Escolha o tema.** Cada proposta vem com as fontes para você conferir.
+1. **Peça.** Em *Criar*, escreva um tema, mande uma referência ou deixe a pesquisa propor assuntos. A referência pode ser um vídeo, um link, um texto ou outro post. Ela serve só de contexto: o post fala do assunto, sem citar o material.
+2. **Escolha o tema.** Cada proposta vem com as fontes para você conferir. Escolha também o modelo de post, ou deixe que eles se revezem.
 3. **Revise.** Peça ajustes em texto, troque o layout, a foto ou a legenda. As versões anteriores ficam guardadas.
 4. **Aprove e publique** na hora, no próximo horário livre ou na data que você escolher.
+
+**Modelos de post.** Em *Marca e referências*, cadastre até 5: cada um com a sua capa, o formato do LinkedIn, cores e orientação de texto.
+
+**Mudou de ideia?** Clique em *Parar* a qualquer momento da criação. O rascunho fica guardado por até 30 minutos, para você continuar ou excluir de vez.
 
 Depois que o post chega ao Buffer, o agendamento fica com ele, e você pode desligar o computador. A pesquisa e a criação só andam com o computador ligado.
 
@@ -107,11 +140,15 @@ Com o OSLO. Social ligado, envie estes comandos no Claude Code, um de cada vez:
 
 Reinicie o Claude Code e peça: *"faça um post sobre..."* ou *"o que falta aprovar?"*. O Claude não vê as suas chaves nem muda a marca. Ele também não alcança o programa pelo navegador ou pelo celular, só neste computador.
 
+### Escrever com a assinatura do Claude
+
+Em *Conexões*, escolha **Minha assinatura do Claude**. A partir daí, peça os posts na conversa do Claude Code: ele pesquisa e escreve usando os limites do seu plano, e o OSLO. Social monta as peças e publica. Nesse modo, a pesquisa semanal automática fica desligada.
+
 ## Segurança
 
 - **Não tem login porque só o seu computador abre.** O programa atende em `127.0.0.1` e recusa pedidos vindos de outros sites. Quem usa a sua sessão neste computador consegue abrir. Não publique a porta 5195 na internet nem na rede.
 - **As chaves ficam cifradas no banco local.** O arquivo que as abre fica em outro lugar, no mesmo computador. Quem tiver acesso total à máquina consegue chegar às duas partes, então mantenha a senha e a criptografia de disco ligadas.
-- **O que sai do computador:** o que os serviços que você conectou precisam para trabalhar. Os pedidos, a marca e os documentos usados num post vão para a OpenAI (e para a Anthropic, se você ligar). As peças publicadas passam pelo Supabase e pelo Buffer.
+- **O que sai do computador:** o que os serviços que você conectou precisam para trabalhar. Os pedidos, a marca e os documentos usados num post vão para a IA que você escolheu (e para a OpenAI e a Anthropic, se você ligar). As peças publicadas passam pelo Supabase e pelo Buffer.
 - **A OSLO. não recebe nada.** Este código não envia dados para nós.
 
 **Instalou num servidor da empresa?** Mantenha a porta fechada e abra a partir do seu computador por um túnel, trocando `usuario@servidor`:
@@ -138,13 +175,38 @@ docker compose down
 docker compose up -d
 ```
 
-**Atualizar:** baixe a versão nova por cima da pasta (ou `git pull`) e rode:
+## Atualizar
+
+As instalações não se atualizam sozinhas: cada empresa atualiza a sua. A marca, as chaves e os posts continuam no lugar. Faça antes uma [cópia de segurança](#cópia-de-segurança).
+
+Se você baixou o ZIP, [baixe a versão nova](https://github.com/OSLOAISTUDIO/oslo-social/archive/refs/heads/main.zip) e extraia por cima da mesma pasta. O nome da pasta precisa continuar igual. Se usa Git, rode na pasta:
+
+```bash
+git pull
+```
+
+Depois, nos dois casos:
 
 ```bash
 docker compose up -d --build
 ```
 
-**Fazer uma cópia de segurança.** São duas partes, o banco e os arquivos:
+Usa pelo Claude Code? Atualize também o plugin:
+
+```
+/plugin marketplace update oslo-social
+/plugin update oslo-social@oslo-social
+```
+
+**Prefere que o Claude Code faça isso?** Abra-o na pasta do OSLO. Social e envie:
+
+```
+Atualize o OSLO. Social desta pasta para a versão mais nova de https://github.com/OSLOAISTUDIO/oslo-social, seguindo as seções "Cópia de segurança" e "Atualizar" do README. Faça a cópia de segurança primeiro e me mostre onde ela ficou. Nunca use "docker compose down --volumes" nem apague volumes do Docker. No fim, confira se http://localhost:5195 abre e se a empresa e os posts continuam lá, e me diga o que mudou.
+```
+
+## Cópia de segurança
+
+São duas partes, o banco e os arquivos:
 
 ```bash
 docker compose exec banco pg_dump -U postgres -Fc -f /tmp/banco.dump postgres
@@ -199,7 +261,7 @@ docker compose down --volumes
 | `Cannot connect to the Docker daemon` | Abra o Docker Desktop e espere ele terminar de ligar. |
 | `port is already allocated` | Outro programa usa a porta 5195. Feche-o e ligue de novo. |
 | A página não abre | Espere um minuto e atualize. Se continuar, veja os registros com o comando abaixo. |
-| "A OpenAI recusou a chave" | Confira se copiou a chave inteira e se há crédito em Billing. |
+| "recusou a chave" | Confira se copiou a chave inteira e se há crédito na conta do serviço. |
 | "Não há Instagram nem LinkedIn ativo nesse Buffer" | Conecte as redes dentro do Buffer e clique em *Testar a atual*. |
 | O Supabase parou de responder | O plano grátis pausa projetos sem uso. Reative no painel do Supabase. |
 

@@ -17,7 +17,7 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel, Field
 
-from . import claude, db, llm, runway
+from . import claude, db, higgsfield, llm, runway
 from .config import brand, cfg
 from .render import renderer
 
@@ -30,6 +30,7 @@ MIN_SIDE = {"full": 2160, "half": 1400}
 ORIENTATION = {"full": "portrait", "half": "landscape"}
 PER_QUERY = 8
 MAX_CANDIDATES = 12
+PAID = {"runway": runway, "higgsfield": higgsfield}  # geram fotos e capa em vídeo; content["_media"] diz qual
 
 
 def source() -> str:
@@ -166,18 +167,18 @@ async def for_layout(content: dict, layout: dict, out_dir: Path) -> tuple[tuple[
     (None, None) quando o layout não usa imagem ou nada serviu."""
     if layout["image"] == "none":
         return (None, None), {}
-    if content.get("_media") == "runway":
-        rw = content.setdefault("_runway", {"credits": 0})
+    if paid := PAID.get(media := content.get("_media")):
+        rw = content.setdefault(f"_{media}", {paid.SPENT: 0})
         try:
-            cover, c1 = await runway.image(content, out_dir / "photos" / "runway-cover.png", "Opening shot")
-            rw["credits"] += c1  # já gasto, mesmo que a próxima falhe
-            cta, c2 = await runway.image(content, out_dir / "photos" / "runway-cta.png",
-                                         "Closing shot of the same scene, different angle")
-            rw["credits"] += c2
-            gen = {"source": "Runway", "author": "gerada", "author_url": "", "page_url": ""}
+            cover, c1 = await paid.image(content, out_dir / "photos" / f"{media}-cover.png", "Opening shot")
+            rw[paid.SPENT] += c1  # já gasto, mesmo que a próxima falhe
+            cta, c2 = await paid.image(content, out_dir / "photos" / f"{media}-cta.png",
+                                       "Closing shot of the same scene, different angle")
+            rw[paid.SPENT] += c2
+            gen = {"source": paid.NAME, "author": "gerada", "author_url": "", "page_url": ""}
             return (cover, cta), {"credits": [{**gen, "slot": "capa"}, {**gen, "slot": "CTA"}], "pool": []}
         except runway.RunwayError as ex:  # sem crédito ou falha: o post segue no caminho free
-            log.warning("Runway falhou nas fotos, segue no free: %s", ex)
+            log.warning("%s falhou nas fotos, segue no free: %s", paid.NAME, ex)
             rw["error"] = str(ex)
     src = source()
     if layout["image"] == "illustration" or src == "generate":

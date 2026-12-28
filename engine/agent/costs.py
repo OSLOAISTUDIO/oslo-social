@@ -17,6 +17,9 @@ PRICES = {
     "gpt-6.1-sol": (2.00, 0.10, 10.00),
     "gpt-6-astra": (10.00, 1.00, 50.00),
     "gpt-image-2": (8.00, 2.00, 30.00),
+    "deepseek-flash": (0.30, 0.006, 1.20),  # horário de pico; fora dele custa a metade (2026-12-28)
+    "deepseek-v4-pro": (1.32, 0.044, 3.96),
+    "gemini-helium": (1.50, 0.075, 7.50),
     "claude-sonnet-5-6": (2.00, 0.10, 10.00),
     "claude-sonnet-5-5": (2.00, 0.10, 10.00),
     "claude-opus-5-6": (4.00, 0.20, 20.00),
@@ -24,7 +27,8 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.01, 0.50),
 }
 WEB_SEARCH_USD = float(os.getenv("WEB_SEARCH_USD", "0.01"))  # estimativa por busca
-AGENTS = {"openai": "OpenAI", "reviewer": "Revisor", "video": "Agent Vídeo", "photos": "Fotos", "runway": "Runway"}
+AGENTS = {"openai": "OpenAI", "reviewer": "Revisor", "video": "Agent Vídeo", "photos": "Fotos", "runway": "Runway",
+          "higgsfield": "Higgsfield", "deepseek": "DeepSeek", "gemini": "Gemini", "custom": "Outra IA", "writer": "Claude (textos)"}
 
 current: contextvars.ContextVar["Meter | None"] = contextvars.ContextVar("cost_meter", default=None)
 
@@ -83,6 +87,15 @@ class Meter:
         usd = (tin * pin + cwrite * pin * 1.25 + cread * pcache + tout * pout) / 1_000_000 + searches * WEB_SEARCH_USD
         self._add(agent, usd, tin + cread + cwrite, cread, tout, searches, False)
 
+    def add_chat(self, provider: str, model: str, usage) -> None:
+        """Uso das IAs compatíveis com o formato da OpenAI. Modelo fora da tabela entra sem valor: o preço é do fornecedor."""
+        if usage is None:
+            return
+        tin, tout = getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0
+        cached = getattr(getattr(usage, "prompt_tokens_details", None), "cached_tokens", 0) or 0
+        pin, pcache, pout = next((p for n, p in PRICES.items() if model.startswith(n)), (0, 0, 0))
+        self._add(provider, ((tin - cached) * pin + cached * pcache + tout * pout) / 1_000_000, tin, cached, tout, 0, False)
+
     def as_dict(self) -> dict:
         return {"usd": round(self.usd, 4), "calls": self.calls, "tokens_in": self.tokens_in,
                 "tokens_cached": self.tokens_cached, "tokens_out": self.tokens_out,
@@ -94,6 +107,12 @@ def record(model: str, usage, searches: int = 0, image: bool = False) -> None:
     m = current.get()
     if m is not None:
         m.add(model, usage, searches, image)
+
+
+def record_chat(provider: str, model: str, usage) -> None:
+    m = current.get()
+    if m is not None:
+        m.add_chat(provider, model, usage)
 
 
 def record_usd(agent: str, usd: float) -> None:

@@ -4,7 +4,7 @@ import { Step, Stepper } from '@astryxdesign/core/Stepper';
 import { Text } from '@astryxdesign/core/Text';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrandPreview, CompanyForm, ContentForm, Files, FormEnd, Keys, LookForm, PostingForm, SourcesForm, Suggest, VoiceForm } from './forms';
-import { useCall, useCompany, useRows, useSave, type Connection } from './lib';
+import { useCall, useCompany, useRows, useSave, writerOf, type Connection } from './lib';
 import { Block, Fail, Status } from './ui';
 
 function Summary({ go }: { go: (step: number) => void }) {
@@ -14,9 +14,9 @@ function Summary({ go }: { go: (step: number) => void }) {
   const ok = (p: string) => conns.some((c) => c.provider === p && c.status === 'ok');
   const b = company.brand;
   const items: [string, boolean, number, boolean?][] = [
-    ['OpenAI conectada', ok('openai'), 1], ['Buffer conectado', ok('buffer'), 1], ['Supabase conectado', ok('supabase'), 1], ['Tom de voz', !!b.voice?.tone, 3],
+    ['IA dos textos', writerOf(company) === 'claude_app' || ok(writerOf(company)), 1], ['Buffer conectado', ok('buffer'), 1], ['Supabase conectado', ok('supabase'), 1], ['Tom de voz', !!b.voice?.tone, 3],
     ['Tema principal e pilares', !!b.research?.subject && !!b.pillars?.length, 5], ['Redes e horários', !!company.posting.networks?.length, 6],
-    ['Revisor (Anthropic)', ok('anthropic'), 1, true], ['Fotos grátis (Pexels)', ok('pexels'), 1, true],
+    ['Ilustrações (OpenAI)', ok('openai'), 1, true], ['Revisor (Anthropic)', ok('anthropic'), 1, true], ['Fotos grátis (Pexels)', ok('pexels'), 1, true],
   ];
   return (
     <>
@@ -62,11 +62,11 @@ export function Onboarding() {
   const end = (label = 'Continuar', onSaved: () => void = () => { next().catch(() => {}); }) => ({ label, onSaved, back });
   const steps: [string, string, ReactNode][] = [
     ['Empresa', 'O básico sobre quem vai aparecer nos posts.', <FormEnd value={end()}><CompanyForm /></FormEnd>],
-    ['Chaves', 'A chave é um código que deixa a ferramenta usar a sua conta em cada serviço, e o uso é cobrado nessa conta. Comece por OpenAI, Buffer e Supabase. As outras podem ficar para depois.', <><Keys />{nextRow}</>],
+    ['Chaves', 'A chave é um código que deixa a ferramenta usar a sua conta em cada serviço, e o uso é cobrado nessa conta. Escolha a IA dos textos e conecte também o Buffer e o Supabase. As outras podem ficar para depois.', <><Keys />{nextRow}</>],
     ['Marca', 'Como os posts devem parecer.', <>
       <Suggest />
       <Block title="Logo e fontes">{['logo_dark', 'logo_light', 'font_regular'].map((k) => <Files key={k} kind={k} />)}</Block>
-      <Block title="Cores, fotos e layouts"><FormEnd value={end()}><LookForm key={fresh} /></FormEnd></Block></>],
+      <Block title="Cores, fotos e modelos"><FormEnd value={end()}><LookForm key={fresh} /></FormEnd></Block></>],
     ['Voz', 'Como a marca fala e com quem.', <FormEnd value={end()}><VoiceForm key={fresh} /></FormEnd>],
     ['Referências', 'O material que serve de base para os posts. Você pode adicionar mais a qualquer momento.', <>
       <Block title="Arquivos">{['photo', 'document', 'style'].map((k) => <Files key={k} kind={k} />)}</Block>

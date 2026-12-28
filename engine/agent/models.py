@@ -43,6 +43,10 @@ class TopicProposal(BaseModel):
     sources: list[Source] = Field(description="Fontes primárias para o humano conferir")
 
 
+class Notes(BaseModel):
+    notes: str = Field(description="Resumo do trecho, até ~1.200 caracteres")
+
+
 class ResearchResult(BaseModel):
     landscape: str = Field(description="Leitura geral do momento no tema da marca, 2 a 3 frases")
     candidates: list[TopicProposal]
@@ -79,7 +83,6 @@ Layout = Literal["cover", "big_number", "metrics", "list", "statement", "bars", 
 
 class Slide(BaseModel):
     layout: Layout
-    eyebrow: str | None = Field(description="Rótulo em caixa alta. Em conteúdo: 'Tema' (o número é inserido automaticamente)")
     title: str = Field(description="Display na capa/CTA, H2 nos demais. Uma ideia por slide")
     lead: str | None = Field(description="Frase de apoio, até ~140 caracteres")
     body: str | None = Field(description="Texto curto que acompanha o número/gráfico, até ~160 caracteres")
@@ -90,8 +93,7 @@ class Slide(BaseModel):
     series: list[Series] | None = Field(description="1 ou 2 séries com os mesmos pontos (layout line)")
     x_labels: list[str] | None = Field(description="Rótulos do eixo X: primeiro e último (layout line)")
     visual_brief: str | None = Field(description="Layout illustration: o que o diagrama mostra (elementos, relações, fluxo), em 2 a 4 frases")
-    visual_labels: list[str] | None = Field(description="Layout illustration: rótulos exatos dentro do diagrama, até 6, no máximo 3 palavras cada")
-    tag: str | None = Field(description="Tag retangular da capa, ex.: 'Em alta', 'Lançamento', 'Novo dado'")
+    visual_labels: list[str] | None = Field(description="Layout illustration: nomes exatos das partes do diagrama, até 6, no máximo 3 palavras cada, sem numeração nem caixa alta")
     source: str | None = Field(description="Fonte do dado exibida no rodapé, ex.: 'Fonte: Veículo, 2026.'")
 
 
@@ -122,15 +124,12 @@ class ChartItem(BaseModel):
 
 
 class LinkedInChart(BaseModel):
-    axis_min_label: str = Field(description="Rótulo do começo do eixo, caixa alta curta, ex.: 'MENOS ADOÇÃO'")
-    axis_max_label: str = Field(description="Rótulo do fim do eixo, ex.: 'MAIS ADOÇÃO'")
     max_value: float = Field(description="Valor do fim do eixo (100 para porcentagem; senão um pouco acima do maior item)")
     items: list[ChartItem] = Field(description="3 a 6 itens comparáveis, do maior para o menor")
     source: str = Field(description="'Fonte: Veículo, ano.'")
 
 
 class LinkedInPiece(BaseModel):
-    kicker: str = Field(description="Chamada curta em caixa alta acima do título, até ~28 caracteres, ex.: 'O QUE OS DADOS MOSTRAM'")
     chart: LinkedInChart | None = Field(description="Gráfico comparativo com números do post (só no layout infográfico; "
                                                     "null se não houver 3 ou mais números comparáveis com fonte)")
     headline: str = Field(description="Título da peça, até ~70 caracteres, pode quebrar com \n")

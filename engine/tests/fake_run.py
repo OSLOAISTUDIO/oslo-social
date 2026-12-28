@@ -12,7 +12,7 @@ SECRETS = [k for k in os.environ if "SUPABASE" in k or k in ("ENGINE_DATABASE_UR
 assert not SECRETS, f"segredo do worker chegou ao motor: {SECRETS}"
 
 from agent import llm, research, run_job  # noqa: E402
-from agent.models import EditorialReview, LinkedInPiece, PostContent, ResearchResult, TopicProposal  # noqa: E402
+from agent.models import EditorialReview, LinkedInPiece, Notes, PostContent, ResearchResult, TopicProposal  # noqa: E402
 from tests.samples import TOPIC, li_sample, sample  # noqa: E402
 
 FLAGS = Path(os.environ["DATA_DIR"]).parent.parent.parent / "flags"
@@ -23,6 +23,16 @@ def flag(name: str) -> bool:
 
 
 async def structured(instructions, prompt, schema, **k):
+    if schema is Notes:
+        return schema(notes="Ideia central resumida.")
+    if flag("devagar") and schema is EditorialReview:
+        (FLAGS / "escrevendo").touch()
+        from agent import costs
+        costs.record_usd("openai", 0.5)
+        await asyncio.sleep(60)
+    if schema is PostContent:
+        with (FLAGS / "escritas").open("a") as f:
+            f.write(f"{'novo' if prompt.startswith('Crie o post completo') else 'correcao'}\n")
     if flag("sem-saldo"):
         import openai
         r = httpx.Response(429, request=httpx.Request("POST", "https://api.openai.com"))

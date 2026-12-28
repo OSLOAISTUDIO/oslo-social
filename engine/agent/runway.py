@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 API = "https://api.dev.runwayml.com/v1"
 VERSION = "2024-11-06"
 USD_PER_CREDIT = 0.01
+NAME, SPENT = "Runway", "credits"  # SPENT: unidade do gasto guardado em content["_runway"]
 POLL_S = 5  # a API não atualiza uma tarefa mais rápido que isso
 VIDEO_PROMPT = ("Subtle cinematic camera motion, slow push-in, natural ambient movement, realistic, "
                 "no text, no logos, no cuts, no people appearing.")
@@ -55,7 +56,14 @@ async def _run(path: str, body: dict, timeout_s: int = 600) -> tuple[list[str], 
         task = r.json()
         credits = int((task.get("estimatedCost") or {}).get("credits") or 0)
         for _ in range(timeout_s // 5):
-            await asyncio.sleep(POLL_S)
+            try:
+                await asyncio.sleep(POLL_S)
+            except asyncio.CancelledError:  # a pessoa parou a criação
+                try:
+                    await http.delete(f"{API}/tasks/{task['id']}")
+                except httpx.HTTPError as ex:
+                    log.warning("cancelamento no Runway falhou: %s", ex)
+                raise
             try:
                 t = (await http.get(f"{API}/tasks/{task['id']}")).json()
             except (httpx.HTTPError, ValueError) as ex:  # oscilação: a tarefa (já paga) segue rodando
@@ -82,8 +90,7 @@ async def _download(url: str, out: Path) -> Path:
     return out
 
 
-def _data_uri(path: Path, width: int = 1080) -> str:
-    """Imagem reduzida em data URI (a API aceita até 5 MB)."""
+def jpeg(path: Path, width: int = 1080) -> bytes:
     from PIL import Image
 
     img = Image.open(path).convert("RGB")
@@ -91,7 +98,12 @@ def _data_uri(path: Path, width: int = 1080) -> str:
         img = img.resize((width, round(img.height * width / img.width)), Image.LANCZOS)
     buf = BytesIO()
     img.save(buf, "JPEG", quality=88)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    return buf.getvalue()
+
+
+def _data_uri(path: Path) -> str:
+    """Imagem reduzida em data URI (a API aceita até 5 MB)."""
+    return "data:image/jpeg;base64," + base64.b64encode(jpeg(path)).decode()
 
 
 def image_prompt(content: dict, variation: str) -> str:

@@ -1,8 +1,5 @@
 {
-  "kicker": "O que os dados mostram",
   "chart": {
-    "axis_min_label": "Menos adoção",
-    "axis_max_label": "Mais adoção",
     "max_value": 100,
     "items": [
       {

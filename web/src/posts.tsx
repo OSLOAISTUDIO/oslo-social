@@ -6,16 +6,18 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { Selector } from '@astryxdesign/core/Selector';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { Link as RouteLink, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { DAYS, slotsOf, useUpload } from './forms';
 import { date, latest, parse, pieces, postStatus, usd, zoned } from './format';
-import { fileUrl, isActive, useAct, useCompany, useJobs, useRows, type Asset, type Connection, type Job, type Json, type Post, type Topic } from './lib';
-import { Fail, Loading, Page, Status, Working } from './ui';
+import { fileUrl, isActive, isHalted, writerOf, useAct, useCompany, useJobs, useRows, type Asset, type Connection, type Job, type Json, type Post, type Topic } from './lib';
+import { Fail, Halted, Loading, Page, Status, Working } from './ui';
 import { FileInput } from '@astryxdesign/core/FileInput';
 
 const usePosts = () => useRows<Post>('posts', { order: 'id', limit: 500 });
@@ -59,13 +61,19 @@ export function Posts() {
 
 // ---------- temas ----------
 
+const PAID: Record<string, string> = { runway: 'Runway', higgsfield: 'Higgsfield' };
+const titleOf = (p: Post): string => parse(p.content).slides?.[0]?.title?.replace(/\n/g, ' ') ?? 'Post';
 const POSTED = ['approve_topic', 'replace_topic', 'direct_topic', 'discard_topic'];
 function TopicRow({ t, error }: { t: Topic; error?: string | null }) {
   const p = parse(t.payload);
+  const { company } = useCompany();
+  const conns = useRows<Connection>('connections').data;
+  const [model, setModel] = useState('');
   const { act, isPending, variables, error: failed } = useAct();
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
-  const runway = useRows<Connection>('connections').data?.some((c) => c.provider === 'runway' && c.status === 'ok');
+  const paid = Object.keys(PAID).filter((k) => conns?.some((c) => c.provider === k && c.status === 'ok'));
+  const models: { name: string }[] = company.brand.models ?? [];
   const doing = (a: string) => isPending && variables?.args?.action === a;
   const go = (a: string, args: Json = {}) => act(a, { topic_id: t.id, ...args });
   return (
@@ -79,9 +87,10 @@ function TopicRow({ t, error }: { t: Topic; error?: string | null }) {
         </div>
       </div>
       {error && <Banner status="error" title={error} />}
+      {models.length > 1 && <Selector label="Modelo do post" width={280} value={model || 'auto'} onChange={(v) => setModel(v === 'auto' ? '' : v)} options={[{ value: 'auto', label: 'O próximo do revezamento' }, ...models.map((m) => ({ value: m.name, label: m.name }))]} />}
       <div className="row">
-        <Button label={runway ? 'Criar com fotos grátis' : 'Criar post'} aria-label={`Criar post: ${t.title}`} variant="primary" isLoading={doing(POSTED[0])} onClick={() => go('approve_topic', { media: 'free' })} />
-        {runway && <Button label="Criar com Runway" tooltip="Gera fotos e capa em vídeo. Consome créditos do Runway." onClick={() => go('approve_topic', { media: 'runway' })} />}
+        <Button label={paid.length ? 'Criar com fotos grátis' : 'Criar post'} aria-label={`Criar post: ${t.title}`} variant="primary" isLoading={doing(POSTED[0])} onClick={() => go('approve_topic', { media: 'free', model })} />
+        {paid.map((k) => <Button key={k} label={`Criar com ${PAID[k]}`} tooltip={`Gera fotos e capa em vídeo. Consome créditos do ${PAID[k]}.`} onClick={() => go('approve_topic', { media: k, model })} />)}
         <Button label="Outro tema" isLoading={doing(POSTED[1])} onClick={() => go('replace_topic')} />
         <Button label="Mudar o rumo" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)} />
         <Button label="Descartar" variant="ghost" isLoading={doing(POSTED[3])} onClick={() => go('discard_topic')} />
@@ -97,7 +106,7 @@ function TopicRow({ t, error }: { t: Topic; error?: string | null }) {
   );
 }
 
-const PERSONAL = ['check_connection', 'suggest_brand', 'preview_brand', 'metrics'];
+const PERSONAL = ['check_connection', 'writing_guide', 'suggest_brand', 'preview_brand', 'metrics'];
 
 export function Home() {
   const topics = useRows<Topic>('topics', { eq: { status: 'proposed' }, order: 'id' });
@@ -106,17 +115,18 @@ export function Home() {
   if (topics.isPending || posts.isPending) return <Loading />;
   const mine = latest(posts.data ?? []);
   const by = (...s: string[]) => mine.filter((p) => s.includes(p.status));
-  const running = jobs.filter(isActive);
+  const running = jobs.filter(isActive), halted = jobs.filter(isHalted);
   // última pesquisa falhou e nada veio depois: mostra o motivo
   const lastResearch = jobs.find((j) => ['research', 'replace', 'direct'].includes(j.kind));
   const review = by('review'), approved = by('approved'), failed = by('failed');
-  const empty = !topics.data?.length && !review.length && !approved.length && !failed.length && !running.length;
+  const empty = !topics.data?.length && !review.length && !approved.length && !failed.length && !running.length && !halted.length;
   const failedJob = (t: Topic) => jobs.find((j) => j.ref === `topic:${t.id}`)?.error;
   return (
     <Page title="Início" actions={!empty && <Button label="Criar post" variant="primary" href="/criar" />}>
       <Fail error={topics.error ?? posts.error} />
       <div className="stack-lg" style={{ gap: 56 }}>
         {running.length > 0 && <ul className="lines">{running.map((j) => <li key={j.id}><Working job={j} /></li>)}</ul>}
+        {halted.length > 0 && <ul className="lines">{halted.map((j) => <li key={j.id}><Halted job={j} /></li>)}</ul>}
         {lastResearch?.status === 'failed' && <Banner status="error" title={lastResearch.error} />}
         {!!topics.data?.length && <section className="stack"><Heading level={2}>Temas para decidir</Heading><ul className="lines">{topics.data.map((t) => <TopicRow key={t.id} t={t} error={failedJob(t)} />)}</ul></section>}
         {([['Posts para aprovar', review], ['Aprovados, falta publicar', approved], ['Com falha na publicação', failed]] as [string, Post[]][]).map(([h, l]) => l.length > 0 && <section key={h} className="stack-lg"><Heading level={2}>{h}</Heading><PostGrid posts={l} /></section>)}
@@ -132,19 +142,42 @@ export function Create() {
   const { act, isPending, error } = useAct();
   const [mode, setMode] = useState('request');
   const [text, setText] = useState('');
+  const [kind, setKind] = useState('link');
+  const [reference, setReference] = useState('');
+  const [refPost, setRefPost] = useState('');
+  const { company } = useCompany();
+  const posts = latest(usePosts().data ?? []);
   const [slots, setSlots] = useState('2');
   const navigate = useNavigate();
   const jobs = useJobs().filter((j) => j.kind === 'research' && isActive(j));
   const [sent, setSent] = useState(false);
   useEffect(() => { if (sent && !isPending) { if (error) setSent(false); else navigate({ to: '/' }); } }, [sent, isPending, error, navigate]);
+  const asking = mode === 'reference' ? { text, ...(kind === 'post' ? { ref_post: Number(refPost) } : { reference }) } : { text };
+  const missing = mode === 'request' ? !text.trim() : mode === 'reference' && !(kind === 'post' ? refPost : reference.trim());
+  if (writerOf(company) === 'claude_app') return (
+    <Page title="Criar post">
+      <EmptyState title="Peça na conversa do Claude" description="Os textos saem da sua assinatura do Claude. Abra o Claude Code, diga o tema ou mande a referência, e o post aparece aqui para você aprovar." actions={<Button label="Como usar no Claude" variant="primary" href="/claude" />} />
+    </Page>
+  );
   return (
     <Page title="Criar post" intro="Primeiro vem o tema, com as fontes. Você aprova e o carrossel é criado para as redes escolhidas em Publicação.">
-      <form className="stack-lg" style={{ maxWidth: 680 }} onSubmit={(e) => { e.preventDefault(); setSent(true); if (mode === 'request') act('request', { text }); else act('research', { text, slots: Number(slots) }); }}>
+      <form className="stack-lg" style={{ maxWidth: 680 }} onSubmit={(e) => { e.preventDefault(); setSent(true); if (mode !== 'research') act('request', asking); else act('research', { text, slots: Number(slots) }); }}>
         <RadioList label="De onde parte o post" value={mode} onChange={(v: string) => setMode(v)}>
-          <RadioListItem value="request" label="De algo que eu indico" description="Um tema, um link, um vídeo do YouTube ou um texto colado." />
+          <RadioListItem value="request" label="De um tema meu" description="Você escreve a ideia, com ou sem link." />
+          <RadioListItem value="reference" label="De uma referência" description="Um vídeo, um texto ou outro post. Serve só de contexto: o post fala do assunto, sem citar o material." />
           <RadioListItem value="research" label="De uma pesquisa" description="A ferramenta busca assuntos recentes ligados ao seu tema principal." />
         </RadioList>
-        {mode === 'request' ? (
+        {mode === 'reference' ? (
+          <>
+            <SegmentedControl label="Tipo de referência" value={kind} onChange={(v) => { setKind(v); setReference(''); }}>
+              <SegmentedControlItem value="link" label="Vídeo ou link" /><SegmentedControlItem value="text" label="Texto" /><SegmentedControlItem value="post" label="Post meu" />
+            </SegmentedControl>
+            {kind === 'link' && <TextInput label="Endereço" isRequired width="100%" value={reference} onChange={setReference} placeholder="https://" description="Vídeo do YouTube, artigo ou post de outra pessoa. Vídeo longo é resumido antes de virar post." />}
+            {kind === 'text' && <TextArea label="Texto de referência" isRequired rows={8} width="100%" value={reference} onChange={setReference} />}
+            {kind === 'post' && (posts.length ? <Selector label="Post" width="100%" value={refPost} onChange={setRefPost} placeholder="Escolha um post" options={posts.map((p) => ({ value: String(p.id), label: titleOf(p) }))} /> : <Text color="secondary">Você ainda não tem posts.</Text>)}
+            <TextArea label="O que você quer do post" isOptional width="100%" value={text} onChange={setText} description="Ex.: foco em como aplicar isso numa clínica." />
+          </>
+        ) : mode === 'request' ? (
           <TextArea label="Tema, link ou texto" isRequired rows={8} width="100%" value={text} onChange={setText} description="Com link ou texto, o post usa só esse material como base." />
         ) : (
           <>
@@ -154,7 +187,7 @@ export function Create() {
         )}
         {mode === 'research' && jobs.some((j) => j.ref === 'research') && <Banner status="info" title="Já há uma pesquisa em andamento. Espere ela terminar." />}
         <Fail error={error} />
-        <div><Button label={mode === 'request' ? 'Buscar o tema' : 'Pesquisar'} type="submit" variant="primary" size="lg" isLoading={isPending} isDisabled={mode === 'request' && !text.trim()} /></div>
+        <div><Button label={mode === 'research' ? 'Pesquisar' : 'Buscar o tema'} type="submit" variant="primary" size="lg" isLoading={isPending} isDisabled={missing} /></div>
       </form>
     </Page>
   );
@@ -201,7 +234,7 @@ function Review({ post, content, busy }: { post: Post; content: Json; busy: bool
   const go = (a: string, args: Json = {}) => act(a, { post_id: post.id, ...args });
   const doing = (a: string) => isPending && variables?.args?.action === a;
   const toggle = (o: typeof open) => () => { setOpen(open === o ? '' : o); setText(''); };
-  const paid = content._media === 'runway';
+  const paid = PAID[content._media];
   return (
     <section>
       <div className="row"><Button label="Aprovar" variant="primary" size="lg" isLoading={doing('approve_post')} isDisabled={busy} onClick={() => go('approve_post')} />
@@ -209,7 +242,7 @@ function Review({ post, content, busy }: { post: Post; content: Json; busy: bool
       <Text type="supporting" color="secondary">Depois de aprovar, você escolhe quando publicar.</Text>
       <div className="row">
         <Button size="sm" variant="ghost" label="Outra legenda" isDisabled={busy} aria-expanded={open === 'captions'} onClick={toggle('captions')} />
-        <Button size="sm" variant="ghost" label="Trocar layout" isDisabled={busy} isLoading={doing('layout')} tooltip={paid ? 'O novo layout usa foto grátis e tira a capa do Runway.' : undefined} onClick={() => go('layout')} />
+        <Button size="sm" variant="ghost" label="Trocar layout" isDisabled={busy} isLoading={doing('layout')} tooltip={paid ? `O novo layout usa foto grátis e tira a capa do ${paid}.` : undefined} onClick={() => go('layout')} />
         <Button size="sm" variant="ghost" label="Outra foto" isDisabled={busy} isLoading={doing('photo')} onClick={() => go('photo')} />
         <Button size="sm" variant="ghost" label="Usar foto minha" isDisabled={busy} aria-expanded={open === 'photo'} onClick={toggle('photo')} />
         <Button size="sm" variant="ghost" label="Descartar" isDisabled={busy} onClick={() => setDiscard(true)} />
@@ -217,7 +250,7 @@ function Review({ post, content, busy }: { post: Post; content: Json; busy: bool
       {(open === 'revise' || open === 'captions') && (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); go(open, { text }); setOpen(''); }}>
           <TextArea label={open === 'revise' ? 'O que mudar' : 'Como quer a legenda'} hasAutoFocus width="100%" rows={4} value={text} onChange={setText} isOptional={open === 'captions'}
-            description={open === 'revise' ? `Texto, slides, dados ou foto. Para mexer só no LinkedIn, comece com "no LinkedIn".${paid ? ' Pedir outra foto gasta créditos do Runway.' : ''}` : 'Ex.: mais curta, abrir com o dado de custo.'} />
+            description={open === 'revise' ? `Texto, slides, dados ou foto. Para mexer só no LinkedIn, comece com "no LinkedIn".${paid ? ` Pedir outra foto gasta créditos do ${paid}.` : ''}` : 'Ex.: mais curta, abrir com o dado de custo.'} />
           <div><Button type="submit" variant="primary" label={open === 'revise' ? 'Criar nova versão' : 'Escrever legenda'} isDisabled={open === 'revise' && !text.trim()} /></div>
         </form>
       )}
@@ -324,9 +357,10 @@ export function PostPage() {
       <div className="review">
         <Preview content={content} />
         <div className="decide">
-          {(busy || job?.status === 'failed' || old || note) && (
+          {(busy || job?.status === 'failed' || (job && isHalted(job)) || old || note) && (
             <section>
               {busy && <Working job={job!} />}
+              {job && isHalted(job) && <Halted job={job} />}
               {!busy && job?.status === 'failed' && <Banner status="error" title={job.error} />}
               {old && <Banner status="info" title="Esta é uma versão anterior." endContent={<Button size="sm" label="Ver a atual" href={`/posts/${versions[0].id}`} />} />}
               {note && <Banner status="info" title={note} />}

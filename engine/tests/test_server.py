@@ -79,7 +79,7 @@ def tool(name, **a):
 assert rpc("initialize", protocolVersion="2025-06-18")["result"]["protocolVersion"] == "2025-06-18"
 assert ask("POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202 and ask("GET", "/mcp")[0] == 405
 assert ask("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"}, Origin="https://atacante.com")[0] == 403
-assert len(rpc("tools/list")["result"]["tools"]) == 12 and rpc("nada")["error"]["code"] == -32601
+assert len(rpc("tools/list")["result"]["tools"]) == 16 and rpc("nada")["error"]["code"] == -32601
 db = pg.db
 db.execute("update public.companies set onboarded_at = now()")
 t = db.execute("insert into public.topics (company_id, status, title, payload, created_at) values (%s,'proposed','Tema','{}','2026') returning id", (cid,)).fetchone()["id"]

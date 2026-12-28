@@ -27,7 +27,11 @@ for ext, kind in {".webp": "image/webp", ".woff2": "font/woff2", ".js": "text/ja
     mimetypes.add_type(kind, ext)  # nem todo sistema conhece estes, e o navegador recusa o tipo errado
 IDENT = re.compile(r"[a-z_]+")
 # o que a tela pode ler; a coluna com a chave cifrada não está aqui
-TABLES = {"companies": "*", "assets": "*", "jobs": "*", "topics": "*", "posts": "*", "costs": "*",
+# sem os textos longos (referência, rascunho, guia): a tela consulta a cada poucos segundos
+TABLES = {"companies": "*", "assets": "*",
+          "jobs": "id, company_id, kind, ref, payload - '{request,content,linkedin}'::text[] as payload, status, cancel, progress, "
+                  "result - 'guide' as result, error, run_after, expires_at, created_at, finished_at",
+          "topics": "id, company_id, status, title, payload, created_at", "posts": "*", "costs": "*",
           "connections": "provider, last4, status, message, info, checked_at"}
 CALLS = {"create_company", "save_company", "finish_onboarding", "set_connection", "check_connection", "delete_connection",
          "add_asset", "delete_asset", "act"}

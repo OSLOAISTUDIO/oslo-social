@@ -8,8 +8,6 @@
   "slides": [
     {
       "layout": "cover",
-      "tag": "Em alta",
-      "eyebrow": "Agentes de IA nas empresas",
       "title": "O piloto acabou.\nAgora é operação.",
       "lead": "O que os dados desta semana mostram sobre levar agentes de IA para produção, e o que isso exige da arquitetura.",
       "body": null,
@@ -25,7 +23,6 @@
     },
     {
       "layout": "big_number",
-      "eyebrow": "Adoção",
       "title": "A maioria ainda não passou do teste.",
       "lead": null,
       "body": "das empresas que testaram agentes de IA ainda não colocaram nenhum em produção.",
@@ -35,14 +32,12 @@
       "bars": null,
       "series": null,
       "x_labels": null,
-      "tag": null,
       "source": "Fonte: exemplo de teste, 2026.",
       "visual_brief": null,
       "visual_labels": null
     },
     {
       "layout": "line",
-      "eyebrow": "Custo",
       "title": "O preço por token caiu. O uso subiu mais.",
       "lead": null,
       "body": "queda no custo médio por milhão de tokens em 24 meses.",
@@ -86,14 +81,12 @@
         "2024",
         "2026"
       ],
-      "tag": null,
       "source": "Fonte: exemplo de teste.",
       "visual_brief": null,
       "visual_labels": null
     },
     {
       "layout": "illustration",
-      "eyebrow": "Arquitetura",
       "title": "Onde o agente se conecta à operação.",
       "lead": null,
       "body": "O agente decide com dados dos sistemas que a empresa já usa, dentro das permissões definidas.",
@@ -103,7 +96,6 @@
       "bars": null,
       "series": null,
       "x_labels": null,
-      "tag": null,
       "source": null,
       "visual_brief": "Fluxo da esquerda para a direita: sistemas da empresa alimentam o agente de IA (em foco), que respeita uma camada de permissões e entrega uma decisão.",
       "visual_labels": [
@@ -115,7 +107,6 @@
     },
     {
       "layout": "bars",
-      "eyebrow": "Mercado",
       "title": "Investimento em infraestrutura de IA.",
       "lead": "Bilhões de dólares por trimestre, cinco maiores provedores.",
       "body": null,
@@ -150,14 +141,12 @@
       ],
       "series": null,
       "x_labels": null,
-      "tag": null,
       "source": "Fonte: exemplo de teste.",
       "visual_brief": null,
       "visual_labels": null
     },
     {
       "layout": "metrics",
-      "eyebrow": "Operação",
       "title": "Onde o ganho aparece primeiro.",
       "lead": null,
       "body": "Ganhos medidos em operações com integração completa, não em pilotos isolados.",
@@ -180,14 +169,12 @@
       "bars": null,
       "series": null,
       "x_labels": null,
-      "tag": null,
       "source": "Fonte: exemplo de teste.",
       "visual_brief": null,
       "visual_labels": null
     },
     {
       "layout": "statement",
-      "eyebrow": "Leitura Atlas",
       "title": "O gargalo é a integração.",
       "lead": "Agentes geram valor quando acessam os sistemas que a empresa já opera, com permissão, rastreabilidade e custo previsível.",
       "body": "Sem essa camada, o agente vira mais uma ferramenta isolada.",
@@ -197,14 +184,12 @@
       "bars": null,
       "series": null,
       "x_labels": null,
-      "tag": null,
       "source": null,
       "visual_brief": null,
       "visual_labels": null
     },
     {
       "layout": "list",
-      "eyebrow": "O que fazer",
       "title": "Quatro decisões antes do primeiro agente.",
       "lead": null,
       "body": null,
@@ -231,14 +216,12 @@
       "bars": null,
       "series": null,
       "x_labels": null,
-      "tag": null,
       "source": null,
       "visual_brief": null,
       "visual_labels": null
     },
     {
       "layout": "cta",
-      "eyebrow": "Obrigado por ler até aqui",
       "title": "Agentes em produção começam com diagnóstico.",
       "lead": "A Atlas coloca agentes de IA em produção com segurança e resultado medido.",
       "body": null,
@@ -248,7 +231,6 @@
       "bars": null,
       "series": null,
       "x_labels": null,
-      "tag": null,
       "source": null,
       "visual_brief": null,
       "visual_labels": null

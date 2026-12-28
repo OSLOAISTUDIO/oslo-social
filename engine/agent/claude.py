@@ -16,7 +16,7 @@ from typing import TypeVar
 import anthropic
 from pydantic import BaseModel
 
-from . import costs
+from . import costs, knowledge
 from .config import cfg
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,7 @@ T = TypeVar("T", bound=BaseModel)
 # Recusa de um classificador de segurança: o servidor refaz no modelo recomendado (Claude API).
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 WEB_FETCH = {"type": "web_fetch_20260209", "name": "web_fetch"}
+WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
 
 _client: anthropic.AsyncAnthropic | None = None
 
@@ -88,11 +89,13 @@ def image_block(path: Path, width: int = 540) -> dict:
 
 
 async def structured(system: str, content: str | list, schema: type[T], *, model: str, agent: str,
-                     effort: str = "medium", fetch: int = 0, max_tokens: int = 16000) -> T:
+                     effort: str = "medium", fetch: int = 0, max_tokens: int = 16000,
+                     search: int = 0, brand_files: bool = False) -> T:
     """Chama o Claude e devolve `schema` preenchido.
 
     content: texto ou lista de blocos (texto + imagens).
     fetch:   quantas páginas o modelo pode abrir com web_fetch (só URLs que já estão no prompt).
+    search, brand_files: buscas na web e consulta aos arquivos da marca (quando o Claude também escreve os textos).
     """
     messages: list[dict] = [{"role": "user", "content": content}]
     kwargs: dict = dict(
@@ -101,19 +104,28 @@ async def structured(system: str, content: str | list, schema: type[T], *, model
         cache_control={"type": "ephemeral"},  # sistema + base da marca se repetem entre chamadas
         betas=[FALLBACK_BETA], fallbacks="default",
     )
-    if fetch:
-        kwargs["tools"] = [{**WEB_FETCH, "max_uses": fetch}]
+    tools = ([{**WEB_FETCH, "max_uses": fetch}] if fetch else []) + ([{**WEB_SEARCH, "max_uses": search}] if search else [])
+    if brand_files:
+        tools += [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in knowledge.TOOLS]
+    if tools:
+        kwargs["tools"] = tools
     try:
-        for _ in range(4):  # pause_turn: o servidor pausou um turno longo com ferramenta; continua
+        for k in range(10):  # pause_turn: o servidor pausou um turno longo com ferramenta; continua
             if max_tokens > 16000:  # respostas longas (HTML do vídeo) vão por streaming
                 async with client().beta.messages.stream(messages=messages, **kwargs) as stream:
                     resp = await stream.get_final_message()
             else:
                 resp = await client().beta.messages.parse(messages=messages, **kwargs)
             costs.record_claude(resp.model or model, resp.usage, agent)
-            if resp.stop_reason != "pause_turn":
+            if resp.stop_reason not in ("pause_turn", "tool_use"):
                 break
             messages.append({"role": "assistant", "content": resp.content})
+            if resp.stop_reason == "tool_use":
+                messages.append({"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": b.id, "content": knowledge.HANDLERS[b.name](b.input)}
+                    for b in resp.content if b.type == "tool_use"]})
+                if k == 8:  # última volta: sem mais consultas, precisa responder
+                    kwargs["tool_choice"] = {"type": "none"}
     except anthropic.APIStatusError as ex:
         msg = str(getattr(ex, "message", ex))
         credit = any(h in msg.lower() for h in CREDIT_HINTS)

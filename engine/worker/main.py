@@ -31,11 +31,18 @@ PARALLEL = int(os.getenv("WORKER_PARALLEL", "2"))  # a segunda só confere chave
 TIMEOUT_S = int(os.getenv("JOB_TIMEOUT_S", "2700"))
 STALE = "3 minutes"
 KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "buffer": "BUFFER_API_KEY",
-        "apify": "APIFY_TOKEN", "pexels": "PEXELS_API_KEY", "runway": "RUNWAY_API_KEY"}
+        "apify": "APIFY_TOKEN", "pexels": "PEXELS_API_KEY", "runway": "RUNWAY_API_KEY", "higgsfield": "HIGGSFIELD_API_KEY",
+        "deepseek": "DEEPSEEK_API_KEY"}
+# IA dos textos: (nome na mensagem, endereço, modelo). custom traz endereço e modelo junto da chave.
+WRITERS = {"openai": ("a OpenAI", "", ""), "anthropic": ("a Anthropic", "", "claude-sonnet-5-6"),
+           "deepseek": ("a DeepSeek", "https://api.deepseek.com", "deepseek-flash"),
+           "gemini": ("o Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-helium"),
+           "custom": ("a sua IA", "", "")}
 PIECES = {"feed", "storie", "linkedin"}  # nestas pastas só o JPEG é guardado
 DAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 RUNNER = "agent.run_job"
 stop = threading.Event()
+running: dict[int, subprocess.Popen] = {}  # tarefa → processo, para quem recebe o pedido de parar
 
 
 def open_store() -> Local:
@@ -68,7 +75,7 @@ def claim(db: psycopg.Connection) -> dict | None:
 
 
 def finish(db, job: dict, result: dict | None = None, error: str | None = None) -> None:
-    db.execute("update public.jobs set status = %s, result = %s, error = %s, progress = null, finished_at = now() where id = %s",
+    db.execute("update public.jobs set draft = null, status = %s, result = %s, error = %s, progress = null, finished_at = now() where id = %s",
                ("failed" if error else "done", Jsonb(result or {}), error, job["id"]))
     if error:
         rollback(db, job)
@@ -77,6 +84,9 @@ def finish(db, job: dict, result: dict | None = None, error: str | None = None) 
 def rollback(db, job: dict) -> None:
     """Devolve o tema ou o post à etapa em que a pessoa consegue agir de novo."""
     p, c = job["payload"], job["company_id"]
+    if job["kind"] == "submit" and "topic_id" in p:  # quem escreveu corrige e envia de novo, com outro tema
+        db.execute("""delete from public.topics t where id = %s and company_id = %s
+                      and not exists (select 1 from public.posts p where p.topic_id = t.id)""", (p["topic_id"], c))
     if job["kind"] in ("create", "replace", "direct"):
         db.execute("""update public.topics t set status = 'proposed' where id = %s and company_id = %s
                       and not exists (select 1 from public.posts p where p.topic_id = t.id)""", (p["topic_id"], c))
@@ -86,10 +96,31 @@ def rollback(db, job: dict) -> None:
                       and metricool is not null and status in ('approved', 'published')""", (p["post_id"], c))
 
 
+def halt(db, job: dict) -> None:
+    """A pessoa parou: o que já foi escrito espera 30 minutos pela decisão dela."""
+    db.execute("""update public.jobs set status = 'canceled', progress = null, error = null, finished_at = now(),
+                  expires_at = now() + interval '30 minutes' where id = %s""", (job["id"],))
+
+
+def undo(db, job: dict, last: int) -> None:
+    """Tarefa que não terminou não deixa versão pela metade: sai o que ela criou e o post de origem volta à revisão."""
+    p, c = job["payload"], job["company_id"]
+    topic = p.get("topic_id") or (db.execute("select topic_id from public.posts where id = %s and company_id = %s", (p.get("post_id"), c)).fetchone() or {}).get("topic_id")
+    if topic and db.execute("delete from public.posts where company_id = %s and topic_id = %s and id > %s", (c, topic, last)).rowcount and p.get("post_id"):
+        db.execute("update public.posts set status = 'review' where id = %s and company_id = %s", (p["post_id"], c))
+
+
+def purge(db) -> None:
+    """Rascunho sem resposta, ou guardado, some do banco quando o prazo acaba."""
+    db.execute("select private.drop_draft(id) from public.jobs where status = 'canceled' and expires_at < now()")
+
+
 def recover(db) -> None:
     """Tarefa de um worker que caiu: volta para a fila uma vez, menos publicação, que poderia sair em dobro."""
     for job in db.execute(f"select * from public.jobs where status = 'running' and heartbeat < now() - interval '{STALE}'").fetchall():
-        if job["kind"] in ("publish", "retry"):
+        if job["cancel"]:
+            halt(db, job)
+        elif job["kind"] in ("publish", "retry"):
             finish(db, job, error="O envio foi interrompido. Confira no Buffer o que saiu antes de continuar.")
         elif job["attempts"] >= 2:
             finish(db, job, error="A tarefa foi interrompida duas vezes. Tente de novo.")
@@ -113,11 +144,11 @@ def zone(posting: dict) -> ZoneInfo:
 
 def schedule(db) -> None:
     """Ciclo semanal (quando a empresa ligou) e métricas diárias."""
-    for c in db.execute("select id, posting from public.companies where onboarded_at is not null").fetchall():
+    for c in db.execute("select id, posting, ai from public.companies where onboarded_at is not null").fetchall():
         p = c["posting"] or {}
         now = datetime.now(zone(p))
         monday = now.date() - timedelta(days=now.weekday())
-        if p.get("weekly"):
+        if p.get("weekly") and c["ai"].get("text") != "claude_app":  # sem IA própria não há quem pesquise sozinho
             hour, minute = clock(p.get("weekly_time"), "09:00")
             due = datetime(monday.year, monday.month, monday.day, hour, minute, tzinfo=now.tzinfo) + timedelta(days=min(max(int(p.get("weekly_day") or 0), 0), 6))
             # só no próprio dia: ligar o ciclo na quinta não dispara a pesquisa de segunda
@@ -148,6 +179,11 @@ def child_env(company: dict, keys: dict[str, str], root: Path) -> dict[str, str]
     slots = [f"{d} {h:02d}:{m:02d}" for s in (p.get("slots") or [])[:14] if isinstance(s, dict) and (d := s.get("day")) in DAYS
              for h, m in [clock(s.get("time"), "10:00")]] or ["TUE 10:00", "THU 10:00"]
     chans = p.get("channels") or {}
+    ai = company["ai"].get("text") or "openai"
+    _, url, model = WRITERS.get(ai, ("", "", ""))
+    secret = keys.get(ai, "")
+    if ai == "custom" and secret:
+        url, model, secret = connections.custom(secret)
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "PLAYWRIGHT_BROWSERS_PATH", "SSL_CERT_FILE") if k in os.environ}
     return env | {
         "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", "DATABASE_URL": os.environ["ENGINE_DATABASE_URL"], "COMPANY_ID": str(company["id"]),
@@ -155,6 +191,7 @@ def child_env(company: dict, keys: dict[str, str], root: Path) -> dict[str, str]
         "PUBLISH_NETWORKS": ",".join(nets), "POST_SLOTS": ",".join(slots), "PUBLISH_STORIES": "false" if p.get("stories") is False else "true",
         "BUFFER_QUEUE_LIMIT": "0" if p.get("buffer_paid") else "10",
         "BUFFER_INSTAGRAM_CHANNEL_ID": str(chans.get("instagram") or ""), "BUFFER_LINKEDIN_CHANNEL_ID": str(chans.get("linkedin") or ""),
+        "TEXT_PROVIDER": ai, "TEXT_BASE_URL": url, "TEXT_MODEL": model, "TEXT_API_KEY": secret,
         **{KEYS[k]: v for k, v in keys.items() if k in KEYS},
     }
 
@@ -194,9 +231,11 @@ def run_engine(db, store, job: dict) -> tuple[dict | None, str | None]:
     company = db.execute("select * from public.companies where id = %s", (job["company_id"],)).fetchone()
     assets = db.execute("select id::text, kind, path, name from public.assets where company_id = %s", (company["id"],)).fetchall()
     keys = load_keys(db, company["id"])
-    need = {"publish": "buffer", "retry": "buffer", "verify": "buffer", "metrics": "buffer", "preview_brand": None}.get(job["kind"], "openai")
+    ai = company["ai"].get("text") or "openai"
+    need = {"publish": "buffer", "retry": "buffer", "verify": "buffer", "metrics": "buffer", "preview_brand": None, "submit": None,
+            "writing_guide": None}.get(job["kind"], ai if ai in WRITERS else None)
     if need and need not in keys:
-        return None, f"Conecte {'o Buffer' if need == 'buffer' else 'a OpenAI'} em Conexões para continuar."
+        return None, f"Conecte {'o Buffer' if need == 'buffer' else WRITERS[need][0]} em Conexões para continuar."
     if job["kind"] in ("publish", "retry") and "supabase" not in keys:
         return None, "Conecte o Supabase em Conexões para continuar. O Buffer busca as imagens lá."
     root = WORK / str(company["id"])
@@ -204,6 +243,7 @@ def run_engine(db, store, job: dict) -> tuple[dict | None, str | None]:
     data = root / "data"
     (data / "runs").mkdir(parents=True)
     proc = None
+    last = db.execute("select coalesce(max(id), 0) as id from public.posts where company_id = %s", (company["id"],)).fetchone()["id"]
     try:
         brandpkg.write(company, assets, root / "brand", lambda key, dest: store.get("brand", key, dest))
         restore(db, store, job, data)
@@ -213,9 +253,12 @@ def run_engine(db, store, job: dict) -> tuple[dict | None, str | None]:
             if not a:
                 return None, "Essa foto foi removida."
             payload["file"] = brandpkg.asset_path(a)
+        if job["kind"] == "create" and job["draft"]:
+            payload["draft"] = job["draft"]
         since = time.time() - 1
         proc = subprocess.Popen([sys.executable, "-m", RUNNER], cwd=ENGINE, env=child_env(company, keys, root), text=True,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+        running[job["id"]] = proc
         proc.stdin.write(json.dumps({"id": job["id"], "kind": job["kind"], "payload": payload}, default=str) + "\n")
         proc.stdin.flush()
         timed_out = threading.Event()
@@ -230,6 +273,8 @@ def run_engine(db, store, job: dict) -> tuple[dict | None, str | None]:
                 continue
             if "progress" in msg:
                 db.execute("update public.jobs set progress = %s where id = %s", (msg["progress"], job["id"]))
+            elif "draft" in msg:
+                db.execute("update public.jobs set draft = %s where id = %s", (Jsonb(msg["draft"]), job["id"]))
             elif msg.get("op") == "upload":
                 reply = {}
                 try:
@@ -258,6 +303,8 @@ def run_engine(db, store, job: dict) -> tuple[dict | None, str | None]:
                 result = msg["result"]
         proc.wait()
         timer.cancel()
+        if result is None and job["kind"] in ("create", "submit", "revise", "layout", "photo", "own_photo"):
+            undo(db, job, last)
         if timed_out.is_set():
             return None, "A tarefa passou do tempo limite. Tente de novo."
         if result is None:
@@ -267,7 +314,8 @@ def run_engine(db, store, job: dict) -> tuple[dict | None, str | None]:
             result["files"] = [f"{company['id']}/{Path(f).relative_to(data)}" for f in result["files"]]
         return result, None
     finally:
-        if proc and proc.poll() is None:
+        running.pop(job["id"], None)
+        if proc:
             kill(proc)
         shutil.rmtree(root, ignore_errors=True)
 
@@ -275,7 +323,7 @@ def run_engine(db, store, job: dict) -> tuple[dict | None, str | None]:
 def kill(proc) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)  # leva junto o Chromium e o ffmpeg
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):  # o grupo já acabou (o macOS responde com o segundo)
         pass
 
 
@@ -302,6 +350,9 @@ def execute(db, store, job: dict) -> None:
                           where company_id = %s and provider = %s""", (status, message, Jsonb(info), job["company_id"], prov))
         return finish(db, job, {})
     result, error = run_engine(db, store, job)
+    # terminou antes de o pedido de parar chegar: vale o que ficou pronto
+    if result is None and db.execute("select cancel from public.jobs where id = %s", (job["id"],)).fetchone()["cancel"]:
+        return halt(db, job)
     finish(db, job, result, error)
     if result and result.get("check_at"):
         add_job(db, job["company_id"], "verify", f"post:{job['payload']['post_id']}",
@@ -314,10 +365,18 @@ def execute(db, store, job: dict) -> None:
 
 
 def beat(job_id: int, done: threading.Event) -> None:
-    db = connect()
-    while not done.wait(20):
+    """Sinal de vida da tarefa e ouvido do botão Parar."""
+    db, asked = connect(), 0.0
+    while not done.wait(2):
         try:
-            db.execute("update public.jobs set heartbeat = now() where id = %s", (job_id,))
+            j = db.execute("update public.jobs set heartbeat = now() where id = %s returning cancel", (job_id,)).fetchone()
+            proc = running.get(job_id)
+            if j and j["cancel"] and proc:
+                if not asked:
+                    asked = time.monotonic()
+                    proc.terminate()  # o motor cancela o que está em voo e registra o gasto
+                elif time.monotonic() - asked > 10:
+                    kill(proc)
         except psycopg.Error:
             try:
                 db = connect()
@@ -367,6 +426,7 @@ def main() -> None:
             with connect() as db:
                 while not stop.is_set():
                     recover(db)
+                    purge(db)
                     schedule(db)
                     stop.wait(60)
         except Exception:
