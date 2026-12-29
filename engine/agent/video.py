@@ -39,7 +39,6 @@ def active() -> bool:
 class VideoPlan(BaseModel):
     needed: bool = Field(description="true só se uma animação explica algo do post melhor do que imagem parada")
     reason: str = Field(description="Por que o vídeo ajuda (ou por que não precisa), em uma frase")
-    eyebrow: str = Field(description="Rótulo curto do slide, ex.: 'Como funciona' (vazio se needed=false)")
     title: str = Field(description="Título H2 do slide animado, até ~55 caracteres (vazio se needed=false)")
     body: str = Field(description="Legenda curta abaixo da animação, até ~120 caracteres (pode ser vazia)")
     html: str = Field(description="Fragmento HTML com <style> e marcação da animação (vazio se needed=false)")
@@ -68,7 +67,7 @@ Se needed=true, escreva a animação (campo html):
 - Texto dentro da animação: até 6 rótulos curtos em português (no máximo 4 palavras cada), tamanho
   mínimo 20px, em linha com os dados do post (não invente número).
 - Prefixe todas as classes CSS com "mv-" para não colidir com o template.
-- Títulos do slide (eyebrow/title/body) no tom da marca; o slide entra logo depois da ilustração.
+- Títulos do slide (title/body), sem microlabel nem texto em caixa alta, no tom da marca; o slide entra logo depois da ilustração.
 
 # Tema
 {topic}
@@ -126,7 +125,7 @@ def insert(content: dict, vp: VideoPlan) -> dict:
     """Coloca o slide animado logo depois da ilustração (ou antes do CTA, se não houver ilustração)."""
     slides = [s for s in content["slides"] if s.get("layout") != "motion"]
     ill = next((i for i, s in enumerate(slides) if s.get("layout") == "illustration"), len(slides) - 2)
-    slide = {"layout": "motion", "eyebrow": vp.eyebrow or None, "title": vp.title, "lead": None,
+    slide = {"layout": "motion", "title": vp.title, "lead": None,
              "body": vp.body or None, "source": None, "motion_html": sanitize(vp.html),
              "motion_seconds": cfg.video_seconds}
     slides.insert(min(ill + 1, len(slides) - 1), slide)

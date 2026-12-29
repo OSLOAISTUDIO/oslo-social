@@ -26,8 +26,8 @@ STYLE = ILL["style"]
 
 
 def _key(slide: dict) -> str:
-    # "v2" = estilo isométrico com referência; muda a chave para não reaproveitar imagens do estilo antigo
-    raw = "v2|" + (slide.get("visual_brief") or "") + "|" + "|".join(slide.get("visual_labels") or [])
+    # "v3" = rótulos sem numeração nem caixa alta; muda a chave para não reaproveitar imagens do estilo antigo
+    raw = "v3|" + (slide.get("visual_brief") or "") + "|" + "|".join(slide.get("visual_labels") or [])
     return hashlib.sha1(raw.encode()).hexdigest()[:12]
 
 
@@ -35,7 +35,7 @@ def build_prompt(slide: dict) -> str:
     labels = [l.strip() for l in (slide.get("visual_labels") or []) if l.strip()][:6]
     label_text = (
         "Side labels to render, spelled EXACTLY as written (Brazilian Portuguese, keep accents), each used once, "
-        "numbered in order as \"01 · \", \"02 · \"...: " + "; ".join(f'"{l.upper()}"' for l in labels)
+        "in sentence case, never uppercase, never numbered: " + "; ".join(f'"{l}"' for l in labels)
         if labels else "Do not render any text at all."
     )
     return f"{STYLE}\n\nWhat the illustration shows: {slide.get('visual_brief')}\n\n{label_text}"

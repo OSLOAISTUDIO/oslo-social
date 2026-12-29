@@ -7,6 +7,7 @@ services:
     ports: ["127.0.0.1:5195:5195"]
     volumes: ["arquivos:/data", "conexao:/var/run/postgresql"]
     depends_on: [banco]
+    extra_hosts: ["host.docker.internal:host-gateway"]  # para usar uma IA que roda neste computador
     init: true
     shm_size: 1gb
     restart: unless-stopped

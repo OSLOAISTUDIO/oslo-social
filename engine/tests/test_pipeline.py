@@ -33,7 +33,7 @@ TOPIC = TopicProposal(
 
 
 async def fake_image(prompt, out_path, **kw):
-    assert kw.get("model") == "gpt-image-2" and "ERP E CRM" in prompt, kw
+    assert kw.get("model") == "gpt-image-2" and "ERP e CRM" in prompt, kw
     from agent.illustration import REFERENCE
     if REFERENCE.exists():  # marcas sem imagem de referência geram só pelo texto de estilo
         assert kw.get("reference") and Path(kw["reference"]).name == REFERENCE.name, "referência de estilo"

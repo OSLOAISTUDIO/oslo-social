@@ -42,7 +42,7 @@ denied("select public.add_asset(%s,'photo',%s,'f',1)", c, f"outra/photo/1.jpg", 
 # trilha: configuração obrigatória, etapa certa, sem tarefa em dobro
 act = lambda a, **k: ("select public.act(%s,%s,%s)", c, a, json.dumps(k))  # noqa: E731
 denied(*act("request", text="x"), match="configuração inicial")
-denied("select public.finish_onboarding(%s)", c, match="o Buffer e o Supabase")
+denied("select public.finish_onboarding(%s)", c, match="Conecte a IA")
 db.execute("update public.companies set onboarded_at = now()")
 denied(*act("publish", post_id=p, mode="now"), match="mudou de etapa")
 one(*act("revise", post_id=p, text="mais curto"))

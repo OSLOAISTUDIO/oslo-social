@@ -88,6 +88,8 @@ Regras do revisor:
   claro e acionável (o que mudar, onde e como), porque não haverá segunda rodada.
 - Não reprove por gosto pessoal; reprove por erro, imprecisão, fuga do tema, falta de clareza,
   fuga do tom da marca ou risco para a reputação.
+- {prompts.NO_LABELS} Se aparecer um, peça para tirar.
+- Quando houver referências enviadas pelo humano: {prompts.REF_RULE}
 - Precisão acima de tudo: dado que não está na fonte é erro grave.
 - Responda em português do Brasil.
 
@@ -199,6 +201,11 @@ def _public(payload: dict) -> dict:
     return {k: v for k, v in payload.items() if not k.startswith("_")}
 
 
+def _public_topic(topic: dict) -> dict:
+    """O tema com as referências do humano: sem elas o revisor não teria como conferir os fatos."""
+    return _public(topic) | ({"_refs": topic["_refs"]} if topic.get("_refs") else {})
+
+
 async def screen_topics(res: ResearchResult, refs: str | None = None) -> tuple[ResearchResult, list[dict | None]]:
     """Etapa 1. Classifica, ajusta (1 vez) e reordena os candidatos; descartados vão para o fim.
     Devolve também a nota do revisor de cada candidato, na mesma ordem (None sem revisor)."""
@@ -269,7 +276,7 @@ async def review_plan(topic: dict) -> dict | None:
     """Etapa 2. Devolve {'verdict', 'issues', 'change_request'} ou None (revisor desligado/indisponível)."""
     if not active():
         return None
-    out = await _call(PLAN.format(theme=MACRO_THEME, topic=json.dumps(_public(topic), ensure_ascii=False, indent=1)),
+    out = await _call(PLAN.format(theme=MACRO_THEME, topic=json.dumps(_public_topic(topic), ensure_ascii=False, indent=1)),
                       StageCheck)
     return out.model_dump() if out else None
 
@@ -279,7 +286,7 @@ async def review_post(content: dict, topic: dict, images: list, linkedin: list |
     if not active():
         return None
     text = POST.format(caption_rule=prompts.CAPTION_SOURCE_RULE,
-                       topic=json.dumps(_public(topic), ensure_ascii=False, indent=1),
+                       topic=json.dumps(_public_topic(topic), ensure_ascii=False, indent=1),
                        post=json.dumps(_public_post(content), ensure_ascii=False, indent=1))
     blocks: list = [{"type": "text", "text": text}]
     li = linkedin or []

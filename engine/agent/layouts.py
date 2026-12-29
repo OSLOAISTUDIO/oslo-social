@@ -80,6 +80,25 @@ def of(content: dict, network: str) -> dict | None:
     return get(network, (content.get("_layout") or {}).get(network))
 
 
+def models() -> list[dict]:
+    """Modelos de post cadastrados pela empresa (até 5): capa, formato do LinkedIn, cores e orientação de texto."""
+    return brand.get("models") or []
+
+
+def apply(m: dict) -> dict:
+    return {"instagram": m["instagram"], "linkedin": m["linkedin"], "model": m["name"], "colors": m.get("colors") or {}}
+
+
+def next_model(after: str | None) -> dict | None:
+    ms = models()
+    names = [m["name"] for m in ms]
+    return ms[(names.index(after) + 1) % len(ms) if after in names else 0] if ms else None
+
+
+def notes(layout: dict) -> str:
+    return next((m.get("notes") or "" for m in models() if m["name"] == layout.get("model")), "")
+
+
 def _last_used(network: str) -> str | None:
     # Post esperando aprovação também conta: dois posts da mesma semana não saem com a mesma capa.
     for r in db.rows("SELECT content FROM posts WHERE status IN ('review', 'approved', 'published') "
@@ -99,8 +118,10 @@ def following(network: str, after: str | None) -> str | None:
     return rot[(rot.index(after) + 1) % len(rot)]
 
 
-def assign() -> dict:
-    """Layouts do próximo post, um por rede: o seguinte ao do último post no rodízio."""
+def assign(model: str | None = None) -> dict:
+    """Layouts do próximo post, um por rede: os do modelo pedido ou, sem pedido, o seguinte ao do último post."""
+    if m := next((m for m in models() if m["name"] == model), None) or next_model(_last_used("model")):
+        return apply(m)
     return {n: lid for n in ("instagram", "linkedin") if (lid := following(n, _last_used(n)))}
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import signal
 import sys
 import uuid
 from datetime import datetime, timedelta
@@ -15,7 +16,7 @@ import anthropic
 import httpx
 import openai
 
-from . import bridge, claude, content, costs, db, layouts, metrics, publisher, research, reviewer
+from . import bridge, claude, content, costs, db, layouts, llm, metrics, publisher, research, reviewer
 from .config import BRAND_DIR, cfg
 
 SAMPLE = Path(__file__).parent / "sample"
@@ -104,8 +105,17 @@ def done(post_id: int) -> dict:
 
 
 async def job_create(p: dict) -> dict:
-    bridge.progress("Escrevendo e montando as peças")
-    return done(await content.create(p["topic_id"], p.get("media", "free")))
+    bridge.progress("Planejando o post")
+    return done(await content.create(p["topic_id"], p.get("media", "free"), p.get("model"), p.get("draft")))
+
+
+async def job_submit(p: dict) -> dict:
+    topic_id = p.get("topic_id") or db.post(p["post_id"])["topic_id"]
+    return done(await content.submit(topic_id, p["content"], p.get("linkedin"), p.get("media", "free"), p.get("model"), p.get("post_id")))
+
+
+async def job_writing_guide(p: dict) -> dict:
+    return {"guide": content.writing_guide(p.get("model"))}
 
 
 async def job_revise(p: dict) -> dict:
@@ -125,7 +135,7 @@ async def job_layout(p: dict) -> dict:
     bridge.progress("Trocando o layout")
     new = await content.switch_layout(p["post_id"], "free")
     if new == p["post_id"]:
-        raise UserError("Só há um layout escolhido. Adicione outro em Marca.")
+        raise UserError("Só há um modelo de post. Cadastre outro em Marca.")
     return done(new)
 
 
@@ -141,7 +151,7 @@ async def job_own_photo(p: dict) -> dict:
     bridge.progress("Colocando a sua foto na capa")
     new = await content.own_photo(p["post_id"], BRAND_DIR / "assets" / p["file"])
     if new is None:
-        raise UserError("Nenhum dos layouts escolhidos usa foto na capa.")
+        raise UserError("Nenhum dos seus modelos de post usa foto na capa.")
     return done(new)
 
 
@@ -207,10 +217,10 @@ async def job_preview_brand(p: dict) -> dict:
     c["slides"] = [c["slides"][i] for i in (0, 1, 7, 8)]
     c["_images"] = {}
     out, files = cfg.runs_dir / "_preview", []
-    for lid in layouts.rotation("instagram"):
-        photo = layouts.get("instagram", lid)["image"] == "photo"
-        r = await renderer.render({**c, "_layout": {"instagram": lid}}, "", renderer.pick_photos([]) if photo else (None, None),
-                                  out / lid)
+    looks = [layouts.apply(m) for m in layouts.models()] or [{"instagram": lid} for lid in layouts.rotation("instagram")]
+    for i, look in enumerate(looks):
+        photo = layouts.get("instagram", look["instagram"])["image"] == "photo"
+        r = await renderer.render({**c, "_layout": look}, "", renderer.pick_photos([]) if photo else (None, None), out / str(i))
         files += [str(publisher.to_jpeg(Path(f))) for f in (r["feed"][:1] if files else r["feed"])]
     return {"files": files}
 
@@ -218,18 +228,34 @@ async def job_preview_brand(p: dict) -> dict:
 JOBS = {k.removeprefix("job_"): f for k, f in list(globals().items()) if k.startswith("job_")}
 
 
+AI = {"openai": ("A OpenAI", "da OpenAI"), "deepseek": ("A DeepSeek", "da DeepSeek"), "gemini": ("O Gemini", "do Gemini"),
+      "custom": ("A sua IA", "da sua IA")}
+
+
 def explain(ex: Exception) -> dict:
     """Erro para a tela, sem trechos da resposta do fornecedor (podem trazer parte da chave)."""
-    if isinstance(ex, (UserError, publisher.QueueFull)):
+    if isinstance(ex, (UserError, publisher.QueueFull, content.NeedsFix)):
         return {"error": str(ex)}
+    if isinstance(ex, llm.NoWriter):
+        return {"error": "A sua IA é a assinatura do Claude. Peça isso na conversa do Claude, ou escolha outra IA em Conexões."}
+    if isinstance(ex, claude.Unavailable):
+        if isinstance(ex.__cause__, anthropic.AuthenticationError):
+            return {"error": "A Anthropic recusou a chave. Troque-a em Conexões.", "provider": "anthropic"}
+        if (claude.problem() or {}).get("kind") == "credit":
+            return {"error": "A conta da Anthropic está sem saldo. Recarregue e tente de novo.", "provider": "anthropic"}
+        return {"error": "O Claude não respondeu agora. Tente de novo em alguns minutos."}
+    prov = cfg.text_provider if cfg.text_provider in AI else "openai"
+    name, its = AI[prov]
     if isinstance(ex, openai.AuthenticationError):
-        return {"error": "A OpenAI recusou a chave. Troque-a em Conexões.", "provider": "openai"}
+        return {"error": f"{name} recusou a chave. Troque-a em Conexões.", "provider": prov}
+    if isinstance(ex, openai.APIStatusError) and ex.status_code == 402:
+        return {"error": f"A conta {its} está sem saldo. Recarregue e tente de novo.", "provider": prov}
     if isinstance(ex, openai.RateLimitError):
         if "quota" in str(ex).lower() or "billing" in str(ex).lower():
-            return {"error": "A conta da OpenAI está sem saldo. Recarregue e tente de novo.", "provider": "openai"}
-        return {"error": "A OpenAI limitou os pedidos agora. Tente de novo em alguns minutos."}
+            return {"error": f"A conta {its} está sem saldo. Recarregue e tente de novo.", "provider": prov}
+        return {"error": f"{name} limitou os pedidos agora. Tente de novo em alguns minutos."}
     if isinstance(ex, openai.NotFoundError):
-        return {"error": "A conta da OpenAI não tem acesso ao modelo usado."}
+        return {"error": f"A conta {its} não tem acesso ao modelo usado."}
     if isinstance(ex, PermissionError) and str(ex) == "buffer":
         return {"error": "O Buffer recusou a chave. Troque-a em Conexões.", "provider": "buffer"}
     if isinstance(ex, RuntimeError) and str(ex).startswith(("Buffer", "Canal não conectado")):
@@ -244,8 +270,12 @@ async def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     job = json.loads(sys.stdin.readline())
     costs.current.set(costs.Meter())
+    # a pessoa parou: cancela o que está em voo e ainda registra o que já foi gasto
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     try:
         result = await JOBS[job["kind"]](job["payload"])
+    except asyncio.CancelledError:
+        return 1
     except Exception as ex:
         logging.exception("tarefa %s falhou", job["kind"])
         bridge.send(**explain(ex))

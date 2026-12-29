@@ -1,15 +1,26 @@
 """Confere a chave de cada fornecedor e lê saldo ou limite quando ele informa. Nunca devolve a resposta crua."""
 from __future__ import annotations
 
+import re
+
 import httpx
 
 from .storage import Supabase, split
 
+HIGGSFIELD_MODEL = "higgsfield-ai/soul/v2/standard"  # o mesmo de agent/config.py
 OPENAI_MODELS = ("gpt-6-luna", "gpt-image-2")
 
 
 class Refused(Exception):
     pass
+
+
+def custom(secret: str) -> tuple[str, str, str]:
+    """"endereço modelo chave" → as três partes. A chave pode faltar (modelo rodando no próprio computador)."""
+    url, model, *key = secret.split()
+    if not url.startswith(("http://", "https://")):
+        raise ValueError(url)
+    return url.rstrip("/"), model, key[0] if key else "sem-chave"
 
 
 def _ok(r: httpx.Response, name: str) -> httpx.Response:
@@ -42,6 +53,36 @@ def check(provider: str, key: str, c: httpx.Client) -> dict:
     if provider == "anthropic":
         _ok(c.get("https://api.anthropic.com/v1/models?limit=1",
                   headers={"x-api-key": key, "anthropic-version": "2023-06-01"}), "A Anthropic")
+        return {}
+    if provider == "deepseek":
+        d = _ok(c.get("https://api.deepseek.com/user/balance", headers=bearer), "A DeepSeek").json()
+        if d.get("is_available") is False:
+            raise Refused("A conta da DeepSeek está sem saldo.")
+        return {"balances": [{"currency": b.get("currency"), "total": b.get("total_balance")} for b in d.get("balance_infos") or []]}
+    if provider == "gemini":
+        r = c.get("https://generativelanguage.googleapis.com/v1beta/models/gemini-helium", headers={"x-goog-api-key": key})
+        if r.status_code == 400:  # é assim que o Google responde a uma chave inválida
+            raise Refused("O Gemini recusou a chave.")
+        if r.status_code == 404:
+            raise Refused("Essa conta não tem acesso ao modelo gemini-helium.")
+        _ok(r, "O Gemini")
+        return {}
+    if provider == "custom":
+        try:
+            url, model, secret = custom(key)
+        except ValueError:
+            raise Refused("Informe o endereço da API, começando com https://, e o nome do modelo.") from None
+        r = c.post(f"{url}/chat/completions", headers={"Authorization": f"Bearer {secret}"}, timeout=120,
+                   json={"model": model, "messages": [{"role": "user", "content": "Responda só: ok"}]})
+        if r.status_code == 404:
+            raise Refused(f"Não achei o modelo {model} nesse endereço.")
+        _ok(r, "A sua IA").json()["choices"][0]
+        return {"model": model}
+    if provider == "higgsfield":
+        if not re.fullmatch(r"[^\s:]+:[^\s:]+", key):
+            raise Refused("A chave do Higgsfield tem duas partes. Cole no formato id:segredo.")
+        _ok(c.post(f"https://api.higgsfield.ai/estimate/{HIGGSFIELD_MODEL}", headers={"Authorization": f"Key {key}"},
+                   json={"prompt": "office", "aspect_ratio": "3:4", "resolution": "1080p"}), "O Higgsfield")
         return {}
     if provider == "buffer":
         chans = []
@@ -92,5 +133,5 @@ def run(provider: str, key: str) -> tuple[str, str | None, dict]:
             return "ok", None, check(provider, key, c)
     except Refused as ex:
         return "error", str(ex), {}
-    except (httpx.HTTPError, KeyError, ValueError):
+    except (httpx.HTTPError, httpx.InvalidURL, KeyError, IndexError, ValueError):
         return "error", "Não foi possível falar com o serviço. Teste de novo.", {}

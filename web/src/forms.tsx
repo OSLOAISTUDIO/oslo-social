@@ -6,6 +6,7 @@ import { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList'
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
@@ -14,7 +15,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { contrast, list } from './format';
-import { isActive, api, fileUrl, PROVIDERS, rpc, useAct, useCall, useCompany, useJobs, useRows, useSave, type Asset, type Company, type Connection, type Json } from './lib';
+import { isActive, api, fileUrl, PROVIDERS, rpc, useAct, useCall, useCompany, useJobs, useRows, useSave, WRITERS, writerOf, type Asset, type Company, type Connection, type Json } from './lib';
 import { Block, Fail, Status, Working } from './ui';
 
 /** O onboarding troca o botão Salvar por Continuar. */
@@ -70,12 +71,14 @@ export function CompanyForm() {
 
 // ---------- chaves ----------
 
-function KeyRow({ p, c }: { p: (typeof PROVIDERS)[number]; c?: Connection }) {
+function KeyRow({ p, c, required }: { p: (typeof PROVIDERS)[number]; c?: Connection; required?: boolean }) {
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [site, setSite] = useState('');
   const [secret, setSecret] = useState('');
-  const isSupabase = p.id === 'supabase';
+  const [model, setModel] = useState('');
+  const isSupabase = p.id === 'supabase', isCustom = p.id === 'custom';
+  const address = site.trim().replace(/\/+$/, '');
   const call = useCall();
   const run = (fn: string, args: Json = {}) => call.mutateAsync({ fn, args: { provider: p.id, ...args } }).then(() => { setOpen(false); setSecret(''); }, () => {});
   const status = !c ? (['Sem chave', 'neutral'] as const) : c.status === 'ok' ? (['Conectada', 'success'] as const) : c.status === 'error' ? (['Com problema', 'error'] as const) : (['Conferindo', 'accent'] as const);
@@ -83,42 +86,54 @@ function KeyRow({ p, c }: { p: (typeof PROVIDERS)[number]; c?: Connection }) {
     <li className="stack">
       <div className="row-between">
         <div className="stack" style={{ gap: 4, maxWidth: '52ch' }}>
-          <Heading level={3}>{p.name}{p.required ? '' : ' (opcional)'}</Heading>
+          <Heading level={3}>{p.name}{required ? '' : ' (opcional)'}</Heading>
           <Text type="supporting" color="secondary">{p.use}</Text>
         </div>
         <div className="row">
           <Status of={status} />
-          {c && <Text type="supporting" color="secondary">termina em {c.last4}</Text>}
+          {c && <Text type="supporting" color="secondary">{isCustom ? c.info.model : `termina em ${c.last4}`}</Text>}
           <Button size="sm" label={c ? 'Alterar' : 'Conectar'} aria-label={`${c ? 'Alterar' : 'Conectar'} ${p.name}`} onClick={() => setOpen(!open)} aria-expanded={open} />
         </div>
       </div>
       {c?.message && <Banner status="error" title={c.message} />}
       {open && (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); run('set_connection', { secret: isSupabase ? `${site.trim().replace(/\/+$/, '')} ${secret.trim()}` : secret }); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); run('set_connection', { secret: isSupabase ? `${address} ${secret.trim()}` : isCustom ? `${address} ${model.trim()} ${secret.trim()}` : secret }); }}>
           {isSupabase && <TextInput label="Endereço do projeto" type="url" width="100%" hasAutoFocus value={site} onChange={setSite} placeholder="https://abc.supabase.co" description="No Supabase, em Project Settings, Data API, campo Project URL. Crie um projeto só para isto." />}
-          <TextInput label={c ? `Nova chave ${p.name}` : `Chave ${p.name}`} type="password" autoComplete="off" width="100%" hasAutoFocus={!isSupabase} value={secret} onChange={setSecret}
-            description={isSupabase ? 'Use a secret key (sb_secret_...). Fica cifrada neste computador.' : 'Fica cifrada neste computador. Depois de salva, a tela só mostra o final.'} />
+          {isCustom && <TextInput label="Endereço da API" type="url" width="100%" hasAutoFocus value={site} onChange={setSite} placeholder="https://openrouter.ai/api/v1" description="O endereço compatível com a OpenAI que o serviço informa. Para um modelo neste computador, use http://host.docker.internal no lugar de http://localhost." />}
+          {isCustom && <TextInput label="Nome do modelo" width="100%" value={model} onChange={setModel} description="Exatamente como o serviço escreve." />}
+          <TextInput label={c ? `Nova chave ${p.name}` : `Chave ${p.name}`} type="password" autoComplete="off" width="100%" hasAutoFocus={!isSupabase && !isCustom} value={secret} onChange={setSecret}
+            description={isSupabase ? 'Use a secret key (sb_secret_...). Fica cifrada neste computador.' : p.id === 'higgsfield' ? 'São duas partes, no formato id:segredo. Fica cifrada neste computador.' : isCustom ? 'Deixe vazio se o serviço não pedir chave.' : 'Fica cifrada neste computador. Depois de salva, a tela só mostra o final.'} />
           <div className="row">
-            <Button label="Salvar chave" type="submit" variant="primary" isLoading={call.isPending} isDisabled={!secret.trim() || (isSupabase && !site.trim())} />
+            <Button label="Salvar chave" type="submit" variant="primary" isLoading={call.isPending} isDisabled={isCustom ? !site.trim() || !model.trim() || /\s/.test(model.trim()) : !secret.trim() || (isSupabase && !site.trim())} />
             {c && <Button variant="ghost" label="Testar a atual" isDisabled={c.status === 'checking'} onClick={() => run('check_connection')} />}
             {c && <Button variant="ghost" label="Remover" onClick={() => setRemoving(true)} />}
-            <Link href={p.url} isExternalLink>Onde pegar a chave</Link>
+            {p.url && <Link href={p.url} isExternalLink>Onde pegar a chave</Link>}
           </div>
         </form>
       )}
       <Fail error={call.error} />
       <AlertDialog isOpen={removing} onOpenChange={setRemoving} title={`Remover a chave ${p.name}?`} cancelLabel="Cancelar" actionLabel="Remover"
-        description={p.required ? 'Sem ela, a empresa não consegue criar ou publicar posts.' : 'A ferramenta deixa de usar este serviço nos próximos posts.'} onAction={() => run('delete_connection').then(() => setRemoving(false))} />
+        description={required ? 'Sem ela, a empresa não consegue criar ou publicar posts.' : 'A ferramenta deixa de usar este serviço nos próximos posts.'} onAction={() => run('delete_connection').then(() => setRemoving(false))} />
     </li>
   );
 }
 
 export function Keys() {
+  const { company } = useCompany();
   const conns = useRows<Connection>('connections');
+  const { save, error } = useSave();
+  const [writer, setWriter] = useState(writerOf(company));
+  const of = (id: string) => conns.data?.find((c) => c.provider === id);
+  const first = (p: (typeof PROVIDERS)[number]) => p.id === writer || !!p.required;
+  // as outras IAs só aparecem se forem a escolhida ou já tiverem chave
+  const shown = PROVIDERS.filter((p) => first(p) || of(p.id) || !['deepseek', 'gemini', 'custom'].includes(p.id));
   return (
-    <div className="stack">
-      <Fail error={conns.error} />
-      <ul className="lines">{PROVIDERS.map((p) => <KeyRow key={p.id} p={p} c={conns.data?.find((c) => c.provider === p.id)} />)}</ul>
+    <div className="stack-lg">
+      <RadioList label="Quem escreve os textos" description="Troque quando quiser. As chaves salvas continuam aqui." value={writer} onChange={(text: string) => { setWriter(text); save({ ai: { text } }).catch(() => setWriter(writerOf(company))); }}>
+        {WRITERS.map((w) => <RadioListItem key={w.id} value={w.id} label={w.name} description={w.use} />)}
+      </RadioList>
+      <Fail error={conns.error ?? error} />
+      <ul className="lines">{[...shown.filter((p) => p.id === writer), ...shown.filter((p) => p.id !== writer && first(p)), ...shown.filter((p) => !first(p))].map((p) => <KeyRow key={p.id} p={p} c={of(p.id)} required={first(p)} />)}</ul>
     </div>
   );
 }
@@ -196,8 +211,8 @@ export function Files({ kind }: { kind: string }) {
 // ---------- marca ----------
 
 const COLORS = [['paper', 'Fundo', '#F7F6F3'], ['surface', 'Fundo de apoio', '#ECEAE5'], ['ink', 'Texto', '#121212'], ['accent', 'Destaque', '#1C1C1C']] as const;
-const IG = [['foto-cheia', 'Foto cheia', 'Capa com foto ocupando o quadro.'], ['tipografico', 'Tipográfico', 'Só texto, sem foto.'], ['split', 'Foto e texto', 'Foto e texto lado a lado.']];
-const LI = [['infografico-doc', 'Infográfico em páginas', 'PDF com gráfico na capa.'], ['infografico', 'Infográfico', 'Uma imagem com gráfico.'], ['documento', 'Documento', 'PDF em páginas.'], ['destaque', 'Destaque', 'Uma imagem com uma frase.'], ['texto', 'Só texto', 'Sem imagem.']];
+const IG = [['foto-cheia', 'Foto cheia'], ['tipografico', 'Só texto'], ['split', 'Foto e texto']];
+const LI = [['infografico-doc', 'Infográfico em PDF'], ['infografico', 'Infográfico em uma imagem'], ['documento', 'PDF em páginas'], ['destaque', 'Imagem com uma frase'], ['texto', 'Post sem imagem']];
 
 /** Sugestão feita a partir do site; preenche o que ainda está vazio e a pessoa confere. */
 export function suggested(company: Company, s: Json): Json {
@@ -218,6 +233,7 @@ export function Suggest() {
   const jobs = useJobs().filter((j) => j.kind === 'suggest_brand');
   const { act, isPending, error } = useAct();
   const { save, ...saving } = useSave();
+  if (writerOf(company) === 'claude_app') return <Text type="supporting" color="secondary">A sugestão automática precisa de uma IA com chave. Com a assinatura do Claude, preencha os campos abaixo.</Text>;
   const last = jobs[0];
   const site = company.brand.identity?.site;
   const ready = last?.status === 'done' && last.result?.brand && company.brand.suggestion !== last.id;
@@ -229,7 +245,7 @@ export function Suggest() {
       ) : (
         <div className="row">
           <Button label="Sugerir a partir do site" isLoading={isPending} isDisabled={!site && !company.brand.about} onClick={() => act('suggest_brand', { url: site ?? '', text: company.brand.about ?? '' })} />
-          <Text type="supporting" color="secondary">Usa a chave da OpenAI para ler seu site e propor cores, tom de voz e pilares.</Text>
+          <Text type="supporting" color="secondary">Usa a IA que você escolheu para ler seu site e propor cores, tom de voz e pilares.</Text>
         </div>
       )}
       {last?.status === 'failed' && <Banner status="error" title={last.error} />}
@@ -238,34 +254,79 @@ export function Suggest() {
   );
 }
 
-export function LookForm() {
-  const { company } = useCompany();
-  const v = useDraft(company.brand.visual ?? {});
-  const [ig, setIg] = useState<string[]>(company.brand.instagram_layouts ?? IG.map((x) => x[0]));
-  const [li, setLi] = useState<string[]>(company.brand.linkedin_layouts ?? ['infografico-doc', 'infografico']);
-  const at = (k: (typeof COLORS)[number]) => v.s(k[0]) || k[2];
-  const ratio = contrast(at(COLORS[0]), at(COLORS[2]));
+type Model = { name: string; instagram: string; linkedin: string; colors?: Json; notes?: string };
+const MAX_MODELS = 5;
+
+/** Marca de antes dos modelos: cada par de layouts escolhidos vira um modelo. */
+export function modelsOf(brand: Json): Model[] {
+  if (brand.models?.length) return brand.models;
+  const ig: string[] = brand.instagram_layouts?.length ? brand.instagram_layouts : IG.map((x) => x[0]);
+  const li: string[] = brand.linkedin_layouts?.length ? brand.linkedin_layouts : ['infografico-doc', 'infografico'];
+  return Array.from({ length: Math.min(Math.max(ig.length, li.length), MAX_MODELS) }, (_, i) => ({ name: `Modelo ${i + 1}`, instagram: ig[i % ig.length], linkedin: li[i % li.length] }));
+}
+
+function Colors({ value, base, onChange }: { value: Json; base?: Json; onChange: (k: string, v: string) => void }) {
+  const at = (k: (typeof COLORS)[number]): string => value[k[0]] || base?.[k[0]] || k[2];
   return (
-    <Form isDisabled={!ig.length || !li.length} patch={() => ({ brand: { ...company.brand, visual: { ...v.d, photo_avoid: lines(v.d.photo_avoid) }, instagram_layouts: ig, linkedin_layouts: li } })}>
+    <>
       <div className="colors">
         {COLORS.map((c) => (
           <label className="color" key={c[0]}>
             <Text type="label">{c[1]}</Text>
-            <input type="color" value={at(c)} onChange={(e) => v.set(c[0])(e.target.value.toUpperCase())} />
+            <input type="color" value={at(c)} onChange={(e) => onChange(c[0], e.target.value.toUpperCase())} />
             <Text type="supporting" color="secondary">{at(c)}</Text>
           </label>
         ))}
       </div>
-      {ratio < 4.5 && <Banner status="warning" title="O texto pode ficar difícil de ler sobre esse fundo." description="Escolha um texto mais escuro ou um fundo mais claro." />}
+      {contrast(at(COLORS[0]), at(COLORS[2])) < 4.5 && <Banner status="warning" title="O texto pode ficar difícil de ler sobre esse fundo." description="Escolha um texto mais escuro ou um fundo mais claro." />}
+    </>
+  );
+}
+
+function Models({ value, base, onChange }: { value: Model[]; base: Json; onChange: (m: Model[]) => void }) {
+  const edit = (i: number, patch: Partial<Model>) => onChange(value.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+  const free = () => { let n = value.length + 1; while (value.some((m) => m.name === `Modelo ${n}`)) n++; return `Modelo ${n}`; };
+  const pick = (all: string[][]) => all.map(([value, label]) => ({ value, label }));
+  return (
+    <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack">
+      <legend style={{ padding: 0, marginBottom: 12 }}><Text type="label">Modelos de post</Text><Text as="p" display="block" type="supporting" color="secondary">Até {MAX_MODELS}. Eles se revezam a cada post, e você pode escolher um ao aprovar o tema.</Text></legend>
+      <ul className="lines">
+        {value.map((m, i) => (
+          <li key={i} className="stack">
+            <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end' }}>
+              <TextInput label={`Nome do modelo ${i + 1}`} width="100%" value={m.name} onChange={(name) => edit(i, { name })} />
+              {value.length > 1 && <Button style={{ flex: 'none' }} variant="ghost" label="Remover" aria-label={`Remover ${m.name}`} onClick={() => onChange(value.filter((_, j) => j !== i))} />}
+            </div>
+            <div className="two">
+              <Selector label="Capa no Instagram" width="100%" value={m.instagram} onChange={(instagram) => edit(i, { instagram })} options={pick(IG)} />
+              <Selector label="Formato no LinkedIn" width="100%" value={m.linkedin} onChange={(linkedin) => edit(i, { linkedin })} options={pick(LI)} />
+            </div>
+            <Switch label="Cores próprias" description="Desligado, usa as cores da marca." value={!!Object.keys(m.colors ?? {}).length}
+              onChange={(on) => edit(i, { colors: on ? Object.fromEntries(COLORS.map((c) => [c[0], base[c[0]] || c[2]])) : {} })} />
+            {!!Object.keys(m.colors ?? {}).length && <Colors value={m.colors!} onChange={(k, v) => edit(i, { colors: { ...m.colors, [k]: v } })} />}
+            <Area label="Orientação de texto" isOptional rows={2} description="Ex.: abrir com uma pergunta, passo a passo curto." value={m.notes ?? ''} onChange={(notes) => edit(i, { notes })} />
+          </li>
+        ))}
+      </ul>
+      {value.length < MAX_MODELS && <div><Button size="sm" label="Adicionar modelo" onClick={() => onChange([...value, { name: free(), instagram: IG[value.length % IG.length][0], linkedin: LI[value.length % LI.length][0] }])} /></div>}
+    </fieldset>
+  );
+}
+
+export function LookForm() {
+  const { company } = useCompany();
+  const v = useDraft(company.brand.visual ?? {});
+  const [models, setModels] = useState(() => modelsOf(company.brand));
+  const names = models.map((m) => m.name.trim());
+  const repeated = new Set(names).size < names.length;
+  return (
+    <Form isDisabled={repeated || names.some((n) => !n)} patch={() => ({ brand: { ...company.brand, visual: { ...v.d, photo_avoid: lines(v.d.photo_avoid) }, models: models.map((m, i) => ({ ...m, name: names[i] })) } })}>
+      <Colors value={v.d} onChange={(k, c) => v.set(k)(c)} />
       <Line label="Nome da fonte" description="Uma fonte do Google Fonts ou a que você enviou. Vazio usa Inter." value={v.s('font_family')} onChange={v.set('font_family')} />
       <Area label="Como devem ser as fotos" description="Luz, ambiente e assunto." value={v.s('photo_mood')} onChange={v.set('photo_mood')} />
       <Area label="O que evitar nas fotos" description="Um item por linha." value={v.l('photo_avoid')} onChange={v.set('photo_avoid')} />
-      <CheckboxList label="Layouts do Instagram" description="Os escolhidos se alternam a cada post." value={ig} onChange={setIg}>
-        {IG.map(([id, n, d]) => <CheckboxListItem key={id} value={id} label={n} description={d} />)}
-      </CheckboxList>
-      <CheckboxList label="Formatos do LinkedIn" description="Os escolhidos se alternam a cada post." value={li} onChange={setLi}>
-        {LI.map(([id, n, d]) => <CheckboxListItem key={id} value={id} label={n} description={d} />)}
-      </CheckboxList>
+      <Models value={models} base={v.d} onChange={setModels} />
+      {repeated && <Banner status="error" title="Dois modelos têm o mesmo nome. Dê um nome diferente a cada um." />}
     </Form>
   );
 }
@@ -358,6 +419,7 @@ export function PostingForm() {
   const channels = p.d.channels ?? {};
   const nets: string[] = p.d.networks;
   const chosen = (net: string) => channels[net] ?? chans.find((c) => c.service === net && c.ok)?.id;
+  const byClaude = writerOf(company) === 'claude_app';
   const time = /^([01]\d|2[0-3]):[0-5]\d$/;
   return (
     <Form isDisabled={!nets.length || !slots.length || slots.some((s) => !time.test(s.time)) || (p.d.weekly && !time.test(p.s('weekly_time')))}
@@ -385,8 +447,8 @@ export function PostingForm() {
         {slots.length < 14 && <div><Button size="sm" label="Adicionar horário" onClick={() => p.set('slots')([...slots, { day: 'MON', time: '10:00' }])} /></div>}
       </fieldset>
       <Selector label="Fuso horário" width="100%" value={p.s('timezone')} onChange={p.set('timezone')} options={ZONES.map((z) => ({ value: z, label: z.split('/')[1].replace('_', ' ') }))} />
-      <Switch label="Pesquisar temas toda semana" description="Os temas aparecem em Início para você aprovar. Usa créditos da OpenAI." value={!!p.d.weekly} onChange={p.set('weekly')} />
-      {p.d.weekly && (
+      <Switch label="Pesquisar temas toda semana" description={byClaude ? 'Com a assinatura do Claude, peça a pesquisa na conversa.' : 'Os temas aparecem em Início para você aprovar. Usa créditos da sua IA.'} isDisabled={byClaude} value={!byClaude && !!p.d.weekly} onChange={p.set('weekly')} />
+      {!byClaude && p.d.weekly && (
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <Selector label="Dia" width={150} value={String(p.d.weekly_day)} onChange={(v) => p.set('weekly_day')(Number(v))} options={DAYS.map(([, label], i) => ({ value: String(i), label }))} />
           <TextInput label="Hora" width={90} value={p.s('weekly_time')} onChange={p.set('weekly_time')} status={time.test(p.s('weekly_time')) ? undefined : { type: 'error' }} />

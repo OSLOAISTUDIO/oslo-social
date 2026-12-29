@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import random
-from datetime import date
 from pathlib import Path
 
 from markupsafe import Markup, escape
@@ -32,8 +31,12 @@ def _rgb(hex_color: str) -> str:
     """'#275279' → '39,82,121' para usar em rgba() no CSS."""
     h = hex_color.lstrip("#")
     return ",".join(str(int(h[i:i + 2], 16)) for i in (0, 2, 4))
-MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto",
-         "Setembro", "Outubro", "Novembro", "Dezembro"]
+
+
+def _look(content: dict) -> dict:
+    """Visual da marca com as cores do modelo do post, se ele tiver as próprias."""
+    colors = (content.get("_layout") or {}).get("colors") or {}
+    return VISUAL | colors | ({"overlay": _rgb(colors["ink"])} if colors.get("ink") else {})
 
 
 def photo_library() -> list[Path]:
@@ -66,8 +69,7 @@ def layout_css(network: str, layout_id: str) -> str:
 
 
 def build_html(content: dict, pillar: str, photos: tuple[Path, Path], story: bool) -> str:
-    today = date.today()
-    lay = layouts.of(content, "instagram")
+    lay, v = layouts.of(content, "instagram"), _look(content)
     return env.get_template("post.html.j2").render(
         cover_template=f"instagram/{lay['id']}/cover.html.j2",
         layout_css=Markup(layout_css("instagram", lay["id"])),
@@ -80,15 +82,13 @@ def build_html(content: dict, pillar: str, photos: tuple[Path, Path], story: boo
         photo_cta=photos[1].as_uri() if photos[1] else "",
         pillar=pillar,
         pillars=PILLARS,
-        kicker=f"{IDENTITY.get('kicker', 'Insights')} · {MESES[today.month - 1]} {today.year}",
         brand_name=BRAND_NAME,
-        v=VISUAL,
-        ink_rgb=_rgb(VISUAL["ink"]),
-        paper_rgb=_rgb(VISUAL["paper"]),
+        v=v,
+        ink_rgb=_rgb(v["ink"]),
+        paper_rgb=_rgb(v["paper"]),
         cta_button=IDENTITY["cta_button"],
         cover_photo=VISUAL.get("cover_photo", True),      # false: capa só com texto, no fundo da marca
-        slide_counter=VISUAL.get("slide_counter", True),  # false: sem "01 / 09" e sem barra de progresso
-        footer_tagline=IDENTITY.get("footer_tagline", ""),
+        slide_counter=VISUAL.get("slide_counter", True),  # false: sem barra de progresso
         site_url=cfg.site_url,
         handle=cfg.instagram_handle,
     )
@@ -166,18 +166,17 @@ async def render_cover_layer(content: dict, pillar: str, photos: tuple[Path, Pat
     return out
 
 
-async def render_linkedin(piece: dict, layout: dict, photo: Path | None, out_dir: Path) -> dict:
+async def render_linkedin(piece: dict, layout: dict, photo: Path | None, out_dir: Path, content: dict | None = None) -> dict:
     """Peça própria do LinkedIn (layouts/linkedin/<id>/piece.html.j2): PNGs em 2× e, no formato
     document, o PDF vetorial. Devolve {'format', 'images', 'pdf', 'overflow'}."""
     out_dir.mkdir(parents=True, exist_ok=True)
     w, h = (int(x) for x in layout["size"].lower().split("x"))
-    today = date.today()
+    v = _look(content or {})
     html = env.get_template(f"linkedin/{layout['id']}/piece.html.j2").render(
         piece=piece, layout=layout, W=w, H=h, photo=photo.as_uri() if photo else "",
         colors=VISUAL.get("chart_colors") or CHART_COLORS,
-        assets=cfg.assets_dir.as_uri(), v=VISUAL, ink_rgb=_rgb(VISUAL["ink"]), paper_rgb=_rgb(VISUAL["paper"]),
-        brand_name=BRAND_NAME, site_url=cfg.site_url, handle=cfg.instagram_handle,
-        kicker=f"{IDENTITY.get('kicker', 'Insights')} · {MESES[today.month - 1]} {today.year}")
+        assets=cfg.assets_dir.as_uri(), v=v, ink_rgb=_rgb(v["ink"]), paper_rgb=_rgb(v["paper"]),
+        brand_name=BRAND_NAME, site_url=cfg.site_url, handle=cfg.instagram_handle)
     html_path = out_dir / "linkedin.html"
     html_path.write_text(html, encoding="utf-8")
     result: dict = {"format": layout["format"], "layout": layout["id"], "images": [], "pdf": None}

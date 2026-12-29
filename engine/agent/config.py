@@ -30,7 +30,13 @@ MACRO_THEME: str = brand["research"]["subject"]
 
 @dataclass(frozen=True)
 class Config:
-    # OpenAI
+    # IA dos textos: openai | anthropic | deepseek | gemini | custom | claude_app (quem escreve é o Claude da pessoa)
+    text_provider: str = _env("TEXT_PROVIDER", "openai")
+    text_api_key: str = _env("TEXT_API_KEY")
+    text_base_url: str = _env("TEXT_BASE_URL")
+    text_model: str = _env("TEXT_MODEL")
+    deepseek_api_key: str = _env("DEEPSEEK_API_KEY")  # também serve de busca na web para as outras IAs
+    # OpenAI (ilustrações; textos, se for a escolhida)
     openai_api_key: str = _env("OPENAI_API_KEY")
     model: str = _env("OPENAI_MODEL", "gpt-6-luna")
     model_fast: str = _env("OPENAI_MODEL_FAST", "gpt-6-luna")
@@ -47,6 +53,10 @@ class Config:
     runway_api_key: str = _env("RUNWAY_API_KEY")
     runway_image_model: str = _env("RUNWAY_IMAGE_MODEL", "gen4_image")
     runway_video_model: str = _env("RUNWAY_VIDEO_MODEL", "gen4_turbo")
+    # Higgsfield (opcional, pago): as mesmas peças do Runway. Chave no formato "id:segredo"
+    higgsfield_api_key: str = _env("HIGGSFIELD_API_KEY")
+    higgsfield_image_model: str = _env("HIGGSFIELD_IMAGE_MODEL", "higgsfield-ai/soul/v2/standard")
+    higgsfield_video_model: str = _env("HIGGSFIELD_VIDEO_MODEL", "kling-video/v3.0-turbo/image-to-video")
     # ChatGPT Images 2: usado no slide de ilustração/diagrama de todo post
     illustration_model: str = _env("OPENAI_ILLUSTRATION_MODEL", "gpt-image-2")
     illustration_quality: str = _env("OPENAI_ILLUSTRATION_QUALITY", "high")

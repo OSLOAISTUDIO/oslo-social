@@ -51,7 +51,7 @@ with sync_playwright() as pw:
     shot("03-setup-empresa")
     click("Continuar")
     expect(p.get_by_role("heading", name="Chaves", exact=True)).to_be_visible()
-    for name, key in (("OpenAI", "chave-errada-0001"), ("OpenAI", "chave-boa-openai"), ("Buffer", "buffer-"), ("Supabase", "supabase-chave"), ("Runway", "chave-runway-1"), ("Apify", "chave-apify-1")):
+    for name, key in (("OpenAI", "chave-errada-0001"), ("OpenAI", "chave-boa-openai"), ("Buffer", "buffer-"), ("Supabase", "supabase-chave"), ("Runway", "chave-runway-1"), ("Apify", "chave-apify-1"), ("Higgsfield", "id:segredo-1")):
         if name == "Buffer":  # o Buffer simulado confere a dona da chave
             key += p.request.get(URL + "/api/rows/companies").json()[0]["id"]
         p.get_by_role("button", name=f"{'Alterar' if key == 'chave-boa-openai' else 'Conectar'} {name}").click()
@@ -61,7 +61,15 @@ with sync_playwright() as pw:
         click("Salvar chave")
         if "errada" in key:
             expect(p.get_by_text("A chave foi recusada.")).to_be_visible()
-    expect(p.get_by_text("Conectada", exact=True)).to_have_count(5)
+    expect(p.get_by_text("Conectada", exact=True)).to_have_count(6)
+    p.get_by_role("radio", name="DeepSeek").check()
+    expect(p.get_by_role("button", name="Conectar DeepSeek")).to_be_visible()
+    p.get_by_role("radio", name="Outra IA").check()
+    p.get_by_role("button", name="Conectar Outra IA").click()
+    expect(p.get_by_label("Nome do modelo")).to_be_visible()
+    shot("04-setup-outra-ia")
+    p.get_by_role("radio", name="OpenAI", exact=False).first.check()
+    expect(p.get_by_role("button", name="Conectar Outra IA")).to_have_count(0)
     shot("04-setup-chaves")
     click("Continuar")
     click("Sugerir a partir do site")
@@ -69,6 +77,18 @@ with sync_playwright() as pw:
     expect(p.get_by_text("#112233")).to_be_visible()
     p.locator("input[type=file]").first.set_input_files(FIX)
     expect(p.get_by_text("diagram.png")).to_be_visible()
+    # modelos de post: até 5, com cores próprias
+    fill("Nome do modelo 1", "Dado do mês")
+    p.get_by_role("switch", name="Cores próprias").first.check()
+    expect(p.locator("input[type=color]")).to_have_count(8)
+    for n in (4, 5):
+        click("Adicionar modelo")
+        expect(p.get_by_label(f"Nome do modelo {n}")).to_have_value(f"Modelo {n}")
+    expect(p.get_by_role("button", name="Adicionar modelo")).to_have_count(0)
+    fill("Nome do modelo 5", "Modelo 4")
+    expect(p.get_by_role("button", name="Continuar")).to_be_disabled()
+    click("Remover Modelo 4")
+    fill("Nome do modelo 4", "Passo a passo")
     shot("05-setup-marca")
     click("Continuar")
     expect(p.get_by_label("Tom de voz", exact=False).first).to_have_value("t")
@@ -101,7 +121,22 @@ with sync_playwright() as pw:
     click("Buscar o tema")
     expect(p.get_by_text("Temas para decidir")).to_be_visible()
     shot("12-inicio-tema")
-    p.get_by_role("button", name="Criar post", exact=False).first.click()
+    expect(p.get_by_role("button", name="Criar com Higgsfield")).to_be_visible()
+    # parar no meio: rascunho guardado e retomado
+    flags = max(Path("/tmp").glob("smp-dev-*/flags"), key=lambda f: f.stat().st_mtime)
+    (flags / "devagar").touch()
+    p.get_by_role("combobox", name="Modelo do post").click()
+    p.get_by_role("option", name="Passo a passo").click()
+    click("Criar post:", exact=False)
+    expect(p.get_by_text("Revisando o texto")).to_be_visible(timeout=30_000)
+    click("Parar")
+    expect(p.get_by_text("Você parou a criação")).to_be_visible(timeout=20_000)
+    (flags / "devagar").unlink()
+    shot("12-parado")
+    click("Manter por 30 minutos")
+    expect(p.get_by_text("Rascunho guardado até")).to_be_visible()
+    shot("12-rascunho")
+    click("Continuar")
     expect(p.get_by_text("Posts para aprovar")).to_be_visible(timeout=60_000)
     shot("13-inicio-post")
     p.locator(".post-link").first.click()
@@ -127,6 +162,18 @@ with sync_playwright() as pw:
     expect(p.get_by_role("link", name="Abrir").first).to_be_visible(timeout=30_000)
     shot("17-post-publicado")
     print("criar, aprovar e publicar ok")
+
+    # por referência: outro post da empresa; para na hora e exclui
+    p.get_by_role("link", name="Criar", exact=True).first.click()
+    p.get_by_role("radio", name="De uma referência").check()
+    expect(p.get_by_label("Endereço")).to_be_visible()
+    shot("18-criar-referencia")
+    p.get_by_role("radio", name="Post meu").click()
+    p.get_by_role("combobox", name="Post").click()
+    p.get_by_role("option").first.click()
+    click("Buscar o tema")
+    expect(p.get_by_text("Temas para decidir")).to_be_visible(timeout=30_000)
+    print("referência ok")
 
     for name, text in (("Posts", "Enviados 1"), ("Marca e referências", "Fontes da pesquisa"), ("Publicação", "Onde publicar"), ("Conexões", "Conectada"), ("Créditos", "1.250 créditos")):
         p.get_by_role("link", name=name, exact=True).first.click()
